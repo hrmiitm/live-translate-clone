@@ -1,0 +1,42 @@
+# Secrets (only .env.example is committed)
+.env
+.env.*
+!.env.example
+
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.verify-local/
+uv-*.lock
+
+# Downloaded code and model weights (see README setup)
+third_party/
+ckpts/
+pretrained/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+
+# Audio, video and personal data: never commit
+voices/
+samples/
+recordings/
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.opus
+*.aac
+*.webm
+*.mp4
+*.mkv
+*.mov
+
+# Runtime state, logs and test output
+state/
+tests/out/
+*.log

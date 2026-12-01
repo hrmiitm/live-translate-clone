@@ -1,0 +1,35 @@
+diff --git a/models/codec/sac/model.py b/models/codec/sac/model.py
+index b611bb3..3ece1f3 100644
+--- a/models/codec/sac/model.py
++++ b/models/codec/sac/model.py
+@@ -1,3 +1,4 @@
++import gc
+ from pathlib import Path
+ 
+ import hydra
+@@ -125,7 +126,15 @@ class XVC(nn.Module):
+             mel_extractor=mel_extractor,
+         )
+ 
+-        state_dict = torch.load(ckpt_path, map_location="cpu", weights_only=False)
++        # Move the freshly built model to the target device first, so the CPU copy of
++        # its (random / pretrained-init) weights is freed before the checkpoint is read.
++        model.to(device)
++        gc.collect()
++
++        # mmap=True: tensors stay backed by the file in the page cache instead of being
++        # copied into process RAM. The checkpoint holds generator + ema_generator +
++        # discriminator (~4.7 GB); only the selected generator (~2.25 GB) is ever read.
++        state_dict = torch.load(ckpt_path, map_location="cpu", weights_only=False, mmap=True)
+ 
+         want_ema = bool(cfg.get("ema_update", False)) and bool(kwargs.get("ema_load", False))
+         key = "ema_generator" if (want_ema and "ema_generator" in state_dict) else "generator"
+@@ -146,6 +155,8 @@ class XVC(nn.Module):
+         for key in unexpected_keys:
+             log.info("[x-vc] Unexpected tensor: {}".format(key))
+ 
++        del sd, state_dict
++        gc.collect()
+         model.to(device).eval()
+         return model
+ 
