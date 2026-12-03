@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speech to Speech: translated, in the speaker's own voice</title>
+<meta name="description" content="Hindi and English clips translated by gpt-realtime-translate, then re-voiced with X-VC in the original speaker's voice.">
+<script>
+  // Set the theme before first paint so the page never flashes the wrong colours.
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem("theme"); } catch (e) {}
+    var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  })();
+</script>
+<style>
+  :root {
+    --bg: #f3f3f5;
+    --card: #ffffff;
+    --soft: #f1f1f4;
+    --text: #1b1b1f;
+    --muted: #6b6b75;
+    --line: #e5e5ea;
+    --orig: #12809c;
+    --orig-soft: #e2f1f5;
+    --trans: #6474a0;
+    --trans-soft: #eceef5;
+    --clone: #d23f78;
+    --clone-soft: #fbe7ef;
+    --ink: #17171a;
+    --ink-text: #ffffff;
+    color-scheme: light;
+  }
+  [data-theme="dark"] {
+    --bg: #0e0e10;
+    --card: #17171a;
+    --soft: #212125;
+    --text: #ececef;
+    --muted: #9b9ba6;
+    --line: #2a2a30;
+    --orig: #3cb4d2;
+    --orig-soft: #15313a;
+    --trans: #97a5cf;
+    --trans-soft: #242a3a;
+    --clone: #f06c9f;
+    --clone-soft: #3a1d29;
+    --ink: #ececef;
+    --ink-text: #111113;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari",
+      "Noto Sans Tamil", "Noto Sans KR", sans-serif;
+  }
+  a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
+  a:hover { text-decoration-color: currentColor; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--clone); outline-offset: 2px; }
+  svg.i { width: 16px; height: 16px; fill: currentColor; flex: none; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+
+  .app { display: grid; grid-template-columns: 292px minmax(0, 1fr); gap: 14px; padding: 12px; min-height: 100vh; }
+
+  /* Sidebar */
+  .side {
+    position: sticky; top: 12px; height: calc(100vh - 24px); display: flex; flex-direction: column;
+    padding: 18px 16px 16px; overflow: auto;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--clone-soft); color: var(--clone); flex: none; }
+  .brand b { font-size: 16px; line-height: 1.25; flex: 1; }
+  .theme {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--soft);
+    display: grid; place-items: center; cursor: pointer; flex: none;
+  }
+  [data-theme="dark"] .sun, [data-theme="light"] .moon { display: none; }
+  .intro { color: var(--muted); margin: 10px 0 18px; font-size: 13px; line-height: 1.5; }
+  .label { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 6px 8px; }
+  .clips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .clip {
+    width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 8px; text-align: left;
+    border: 0; border-left: 2px solid transparent; border-radius: 10px; background: transparent; cursor: pointer;
+  }
+  .clip:hover { background: var(--soft); }
+  .clip[aria-current="true"] { background: var(--soft); border-left-color: var(--clone); }
+  .num {
+    width: 26px; height: 22px; border-radius: 6px; display: grid; place-items: center; flex: none;
+    font-size: 11px; font-variant-numeric: tabular-nums; background: var(--soft); color: var(--muted); border: 1px solid var(--line);
+  }
+  .clip[aria-current="true"] .num { background: var(--clone-soft); color: var(--clone); border-color: transparent; }
+  .clip .who { flex: 1; min-width: 0; }
+  .clip .who b { display: block; font-weight: 500; font-size: 14px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .clip .who small { display: block; color: var(--muted); font-size: 12px; }
+  .clip .dur { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .about { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+  .about p { margin: 0 0 8px; line-height: 1.5; }
+  .about b { color: var(--text); font-weight: 500; }
+  .about .links { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+  .about .links a { color: var(--text); }
+
+  /* Main */
+  main { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 6px 6px 0; }
+  .head h1 { font-size: 22px; line-height: 1.25; margin: 0; letter-spacing: -0.01em; }
+  .head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .head .count { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .head .count b { color: var(--text); }
+
+  .stage { padding: 18px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .screen {
+    position: relative; height: min(56vh, 480px); aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden;
+    background: #0b0b0c; cursor: pointer;
+  }
+  .screen video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tag { position: absolute; left: 10px; top: 10px; padding: 3px 8px; border-radius: 6px; font-size: 12px; background: rgba(0,0,0,.6); color: #fff; pointer-events: none; }
+  .transport { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; width: 100%; max-width: 640px; }
+  .hearing { text-align: right; color: var(--muted); font-size: 13px; }
+
+  /* Video beside the tracks on wide screens; the video column stays in view while the tracks scroll. */
+  .split { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .split .stage { position: sticky; top: 12px; padding: 16px; gap: 12px; }
+  .split .screen { height: min(calc(100vh - 190px), 616px); max-width: 100%; }
+  .split .transport { grid-template-columns: auto auto; justify-content: center; gap: 6px 12px; }
+  .split .hearing { grid-column: 1 / 3; grid-row: 2; text-align: center; }
+  .split .time { font-size: 15px; }
+  .right { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  @media (max-width: 1240px) {
+    .split { grid-template-columns: minmax(0, 1fr); }
+    .split .stage { position: static; }
+    .split .transport { grid-template-columns: 1fr auto 1fr; max-width: 640px; }
+    .split .hearing { grid-column: auto; grid-row: auto; text-align: right; }
+    .split .screen { height: min(56vh, 480px); }
+  }
+  .hearing b { color: var(--text); font-weight: 600; }
+  .big { width: 54px; height: 54px; border-radius: 50%; border: 0; background: var(--ink); color: var(--ink-text); display: grid; place-items: center; cursor: pointer; }
+  .big svg { width: 20px; height: 20px; }
+  .time { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--muted); }
+  .time b { color: var(--text); font-weight: 600; }
+
+  /* Tracks */
+  .tracks { position: relative; padding: 8px; --label: 156px; }
+  .row { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); gap: 12px; align-items: center; padding: 3px 8px; border-radius: 8px; }
+  .row.on { background: var(--soft); }
+  .group { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 8px 8px 1px; border-top: 1px solid var(--line); margin-top: 4px; font-size: 13px; }
+  .group b { font-weight: 600; }
+  .group small { color: var(--muted); margin-left: 6px; font-size: 12.5px; }
+  .group .vm { text-align: right; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .group .vm .c { color: var(--clone); font-weight: 600; }
+  .pill {
+    display: flex; align-items: center; gap: 8px; height: 28px; width: 100%; padding: 0 10px 0 4px; border-radius: 999px;
+    border: 1px solid transparent; cursor: pointer; font-size: 13px; font-weight: 500; background: var(--k-soft); color: var(--k);
+  }
+  .pill .dot { width: 20px; height: 20px; border-radius: 50%; background: var(--k); color: var(--card); display: grid; place-items: center; flex: none; }
+  .pill .dot svg { width: 9px; height: 9px; }
+  .pill .d { margin-left: auto; font-size: 12px; font-weight: 400; opacity: .8; font-variant-numeric: tabular-nums; }
+  .row.on .pill { border-color: var(--k); }
+  .k-orig { --k: var(--orig); --k-soft: var(--orig-soft); }
+  .k-trans { --k: var(--trans); --k-soft: var(--trans-soft); }
+  .k-clone { --k: var(--clone); --k-soft: var(--clone-soft); }
+  canvas { display: block; width: 100%; height: 30px; cursor: pointer; }
+  .playhead { position: absolute; top: 8px; bottom: 8px; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; border-radius: 1px; }
+
+  .transcript { padding: 12px 18px; }
+  .transcript summary {
+    cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px;
+    font-size: 13px; font-weight: 600; color: var(--muted);
+  }
+  .transcript summary::-webkit-details-marker { display: none; }
+  .transcript summary::before {
+    content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg); transition: transform .15s; flex: none; margin-right: 2px;
+  }
+  .transcript details[open] summary::before { transform: rotate(45deg); }
+  .transcript summary:hover { color: var(--text); }
+  .transcript details p { margin: 8px 0 0; font-size: 15px; line-height: 1.65; }
+  kbd { font-family: inherit; font-size: 11.5px; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--soft); }
+  .tip { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
+
+  @media (max-width: 900px) {
+    .app { display: flex; flex-direction: column; gap: 12px; padding: 10px; }
+    .side { display: contents; }
+    .top, .about { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+    .top { order: 1; padding: 14px; }
+    main { order: 2; }
+    .about { order: 3; margin: 0; padding: 16px; }
+    .clips { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 2px; }
+    .clips li { flex: none; }
+    .clip { border: 1px solid var(--line); border-radius: 10px; }
+    .clip[aria-current="true"] { border-color: var(--clone); }
+    .clip .who b { max-width: 150px; }
+    .intro { margin-bottom: 12px; }
+    .tracks { --label: 150px; }
+  }
+  @media (max-width: 560px) {
+    .head { flex-direction: column; align-items: flex-start; gap: 2px; }
+    .transport { grid-template-columns: auto 1fr; }
+    .hearing { grid-column: 1 / 3; text-align: center; order: 3; }
+    .tracks { --label: 1fr; padding: 6px; }
+    .row { grid-template-columns: 1fr; gap: 4px; }
+    .group { grid-template-columns: 1fr auto; }
+    canvas { height: 34px; }
+    .playhead { display: none; }
+  }
+  @media (min-width: 901px) {
+    .side .top { display: contents; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.8v14.4a1 1 0 0 0 1.5.86l11.6-7.2a1 1 0 0 0 0-1.72L8.5 3.94A1 1 0 0 0 7 4.8z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.5" height="16" rx="1"/><rect x="14" y="4" width="4.5" height="16" rx="1"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><rect x="3" y="9" width="2" height="6" rx="1"/><rect x="7" y="5" width="2" height="14" rx="1"/><rect x="11" y="2" width="2" height="20" rx="1"/><rect x="15" y="6" width="2" height="12" rx="1"/><rect x="19" y="9" width="2" height="6" rx="1"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zM11 1h2v3h-2V1zm0 19h2v3h-2v-3zM3.5 4.9l1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1zm13.4 13.4 1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1zM1 11h3v2H1v-2zm19 0h3v2h-3v-2zM4.9 20.5l-1.4-1.4 2.1-2.1 1.4 1.4-2.1 2.1zM18.3 7.1l-1.4-1.4L19 3.6l1.4 1.4-2.1 2.1z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.7 14.1A8.5 8.5 0 0 1 9.9 3.3a.75.75 0 0 0-.98-.9A10 10 0 1 0 21.6 15.1a.75.75 0 0 0-.9-.99z"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="card side" aria-label="Clips and notes">
+    <div class="top">
+      <div class="brand">
+        <span class="logo"><svg class="i"><use href="#i-wave"/></svg></span>
+        <b>Speech to Speech</b>
+        <button class="theme" id="theme" type="button" aria-label="Switch between light and dark theme">
+          <svg class="i sun"><use href="#i-sun"/></svg><svg class="i moon"><use href="#i-moon"/></svg>
+        </button>
+      </div>
+      <p class="intro">Short clips translated speech-to-speech, then re-voiced so the translation keeps the speaker's own voice.</p>
+      <h2 class="label">Clips</h2>
+      <ul class="clips" id="clips"></ul>
+    </div>
+    <div class="about">
+      <p>Original → <b>gpt-realtime-translate</b> → <b>X-VC</b> clone. <b>Voice match</b>: similarity to the
+        original speaker; 0.43+ = same speaker.</p>
+      <p>Research demo; the speakers never said these lines.</p>
+      <div class="links">
+        <a href="https://arxiv.org/abs/2604.12456" target="_blank" rel="noopener">X-VC paper</a>
+        <a href="https://github.com/Jerrister/X-VC" target="_blank" rel="noopener">Code</a>
+        <a href="https://huggingface.co/chenxie95/X-VC" target="_blank" rel="noopener">Hugging Face</a>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="head">
+      <div>
+        <h1 id="title"></h1>
+        <p id="sub"></p>
+      </div>
+      <div class="count" id="count"></div>
+    </div>
+
+    <div class="split">
+    <section class="card stage" aria-label="Player">
+      <div class="screen" id="screen">
+        <video id="video" playsinline preload="auto"></video>
+        <span class="tag" id="tag"></span>
+      </div>
+      <div class="transport">
+        <div class="hearing" id="hearing"></div>
+        <button class="big" id="toggle" type="button" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+        <div class="time" id="time"></div>
+      </div>
+    </section>
+
+    <div class="right">
+    <section class="card tracks" id="tracks" aria-label="Tracks"></section>
+
+    <section class="card transcript">
+      <details>
+        <summary><span id="tr-title"></span></summary>
+        <p id="tr-text"></p>
+      </details>
+      <p class="tip">Click a waveform to play from that point. <kbd>Space</kbd> play/pause.</p>
+    </section>
+    </div>
+    </div>
+  </main>
+</div>
+
+<script id="data" type="application/json">
+[
+ {
+  "id": "amitabh-bachchan-clip1",
+  "person": "Amitabh Bachchan",
+  "clip": 1,
+  "folder": "amitabh-bachchan/clip1",
+  "spoken": "Hindi",
+  "source": "https://youtube.com/shorts/8GrguhmR6oQ",
+  "original": "original-hi.mp4",
+  "poster": "poster.jpg",
+  "duration": 19.44,
+  "peaks": "CwkQBwcKBwYEBa/b9tyxrEM+0c7/4oJPTyEYFhEZFRETEgwPExIPDgwOEBEWDxYUFA8JDAcKCQgJCAoIBQ8NEREPDwgICAYIBwkHBwcJDAwNDQUJCA4JCggGCAgNuJIa1bhTaFFFKSghExwXFxUZEBEXEQ4ODAoKCAoLCQgHBwsNDgsPERIRDhAOCg0MDREICAkPBwkPFBMRFA0GBAQHCAgJCBFVUGlSNWRfMio5QCsUEQsICg4ODBETEhANDAwMCQgPEA8KCgUNCQcJBwgGCggICgwKCQ0JCgsIBgUIDg0LCwsMCAkJBggHCgkLCgcKCwsIBgoGBgYMLkan6v/+8aOcIxo8rZ6eh0VPIpu5nnYeN2pbOkkyMB8SECVJVEoxIBomFTZiZzQ1SSwoHRYWEQ8NEAsGCQYFBQgICQoIBggJCA4KCw4MCwsJBggLCwQGCQwPEA4LCAcKCAYICQ4OEwkJBwYFCAoFBgkGBggKDwkHCAcLCgoJDAsJBgYHCAQFBwkHBQUEBw4fRXiwtH/+///64+jISLr/v7Tl1kiEclyJbGSenF6uq4M3d59JQzw0Jg8QEBASHubmlAwSSj9MVBMulbJXdEE+VDoiHRwNEmVjQi4iCwoxHyAgFQgMCQsGBgMCAQA=",
+  "tracks": [
+   {
+    "lang": "en",
+    "trans": "trans-en.m4a",
+    "clone": "clone-trans-en.m4a",
+    "duration": 22.72,
+    "text": "Tradition and honor. Discipline. These are the three pillars of this gurukul. It is that idealthat shapes your future.",
+    "sim_trans": 0.189,
+    "sim_clone": 0.719,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAO26QaRsMYubXvf/n0MTKZk0/Cwv//+A3LQgDAa3i/OBPknonBAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC7/45iUe68RDzxpWCALBQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFM2hoTDlATFYPYV8MBAQFMyddY1c6NhIBES9qUHh+ajNWgiUYXFs3MxdZaWBPCBIkFQQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlY40joM9Rv//tRkV1sipbCgRCDNeWW+LmnxVAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCKJ1luW1jQtoooPTJbolYMJnRyWyoqP0cFAAAAAAAAAA==",
+    "peaks_clone": "AwMDAgICAQECAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAAEBAQEBAQEBAQIBAQEBAQIBAQEBAQEBAgEBAQEBAgEBAQEBAQEBAQIBAQEBAQIBAQEBAQIBAQICAgMEO0RLLhwKp5eh////r5uBWGVKCiBwelg3mgoHB2OSqHA6LigPBgUFAwMCAgICAQICAQEBAQIBAQEBAQIBAQEBAQEBAQECAQECAgIBAUn/2P/7q1sPNCIyIxEGBgUEBAMDAgICAQEBAgIBAQEBAgEBAQEBAQEBAQEBAQEBAQEBAQEBAQIBAQEBAQEBAgEBAQEBAQECAQEBAQECAQEBAQECAQEBAQEBAQEBAgEBAQEBAgEBAQEBAQEBAQIBAQEBAQIBAQEBAQEBAQEBAQEBAQMIPE1iX12ba3kQOysWEhM0JzCDjFY8SQ0LJjJxU2JkaWNfZiA6WaHre0xRQkkvGGEfDwcDAwIDAgICAQECAQEBAQECAQEBAQECAQEBAQECAQEBAQECAQEBAQEBAQEBAgEBAQEBAQECAQEBAgEBAgIBAgEFcTE/bKmRSf+DIkMyVlNARycOCW9+Qk5oXF0lAwICAgICAgICAgEBAQEBAQEBAgEBAQIBAQEBAgIBA1Z0Jdm0xO2hdFAorIZVVistJVlkPoJYHx4HBQQDAwMEAg=="
+   },
+   {
+    "lang": "ta",
+    "trans": "trans-ta.m4a",
+    "clone": "clone-trans-ta.m4a",
+    "duration": 24.14,
+    "text": "கனவு, ஏற்கனவே, இந்த குரூகுலத்தின் மூன்று தூணங்கள். இதுவே, நாம் உங்கள் வருங்காலத்தை உருவாக்கும் அந்த சார்பு.",
+    "sim_trans": 0.325,
+    "sim_clone": 0.765,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABv///4GytjlpTDUIAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlI5H///++TwgEjb5ywKozq6y0PxgEAwIBAABMbn5+WcNaDAQCH3R1cYF1Ow0jbWBxjCAFAWp0WFtDOCxGTEU5KCotYVJXCRc8QzxceywqGyAMBQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKmVTi3pRnqF7KQYEAgAAPbvXz2JqaWxdcW5OIEPN/7NwYlGrr5yJkFUEC1ZXVEZHYG99UpuYmQ8BCGQwKQUAZpBcXVV5ZScbR36luVsXMyUCAAAAAAAA",
+    "peaks_clone": "BwUEBAMCAgIDAgIBAQECAgEBAQECAQEBAQEBAQIBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQIBAQEBAQEBAQECAQEBAgEBAQIBAQEBAQICAQEBAQEBAgIBAQEBAgIBAQIBAQECAQEBAQECAQIBAQEBAQICAQEBAQEBAgIBAQEBAgIBAQIBAQEBAQICAQECAQICAgICAgICMrz/oJerjzhMOSIIBwMDAwQDAgICAgICAQECAgICAQEBAQEBAgIBAQEBAgIBAQIBAgICAgICAwMbLEL//9DoZQ8f/9KYm1M1i4iGihkMCwkJAw0qO4ezToRNCAcodqO1///hSA54jX5PVhMMVI93iVxFKzM/YH1ugmBVKzYpCJlNXWd7Y181ICEUBgUGBAQEAwIDAgICAgICAgEBAQECAgEBAQEBAQEBAgIBAQEBAgIBAQEBAgIBAQEBAgIBAQEBAgIBAQEBAQECAgEBAQECAgEBAQECAgEBAgEBAQIBAQICAgMDRXVipIJc//aRMQwKDggKUGOLf4hfSE85Q0kiF1G+xaSWkHO0hW9bfyMMXn97VCwkWmp1Xs9hUhALRq1dSAYJVHZ2e09joLy0SkdbcEclLRoGBAQDAwQE"
+   },
+   {
+    "lang": "ko",
+    "trans": "trans-ko.m4a",
+    "clone": "clone-trans-ko.m4a",
+    "duration": 23.76,
+    "text": "전통, 위신, 규율. 이 구루쿨의 세 기둥이다. 이것이 우리가 여러분의 미래를 만드는 이념이다.",
+    "sim_trans": 0.409,
+    "sim_clone": 0.806,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD1j/////zAg3oqmXeUIcDAUBAQENLILN4sDprua/nkYaG0Ts7frZpDIRCAUFAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAVOo8ek7LrLtydA3LdLr/tZMSJWlsFMceX2Ji5GMp/+5Ow8DAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAHltL//6Hrb1cfpiHlX6qf0qHhLK1NlhrZj0aQGZesJVWXDGdgykdUlVfODMbI0hScbeVP0cbUw4DAQAAAAAA",
+    "peaks_clone": "BAQEBAICAgIDAgEBAQECAgEBAQECAgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQIBAQEBAQICAQEBAQIBAQEBAQEBAQECAgEBAgEBAgICAgIDSFCy09CmURtzdplKKSoPDg4IBwUPGTRajP/229ZbUR4VXYaJmd2gVhIMCAcIBAQDAwICAgIDAgIBAgIDAgEBAgECAgMCAQEBAQICAQEBAQICAQEBAQICAQECAQICAQECAQICAQECAQICAQECAgMCAgICAgICDzZw/7kTU1mg/9QYRWC+o4jOqqeSvzxqYlxgooddR2tDHwsJBgUDAwMDAgICAQICAQECAQEBAQECAgEBAQECAgEBAQEBAQEBAQECAQICAQEBAQICAQEBAQICAQEBAQEBAgIBAQEBAQEBAQICAQEBAQICAQEBAQICAQEBAQEBAQEBAQEBAQEBAQIBAQEBAQEBAgIBAQEBAgIBAQEBAgECAgEBAQECAgEBAQECAgEBAgECAgEBAgIDAgIBAgIBAgICAwIBAgIDBgUENFBc///0/9JyV01FXKn+Wj1wZqaTKktxVSshM2RDs61VV1dwaUg2T1NlbEcTH0WClIFfVkExNRkNBQQDBAIF"
+   },
+   {
+    "lang": "es",
+    "trans": "trans-es.m4a",
+    "clone": "clone-trans-es.m4a",
+    "duration": 23.46,
+    "text": "La tradición. La reputación. La disciplina. Esos son los tres pilares de este gurúkul. Son esos ideales con los que moldeamos su futuro.",
+    "sim_trans": 0.193,
+    "sim_clone": 0.778,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHkz///8eBEv+///4PVVHTYJ4WWO25feENyUTBAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALSpm0un1joqwUDklfSFaXKENEIZSjmG1eKhoBAgEBHznV/94/aTszK1d5FwNbY6iSczcyEAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIc3KdGQ7hnBRP4J0VVOIgj9KGwIKk56TMg4FOVR2qb7TxZaWQSVygnlFGgVuXyRcaGFuHgUnbGkxGQMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAND06oJtCw5tCP42KSUZca1aKrP33wD2WTRAdaX5hbn0aBDt4N3Fydkojk6H10yh3hzsmaGUSDFpUAB4VZ4FMTDUZBAAAAAAAAA==",
+    "peaks_clone": "BAMEAwICAgIDAgIBAQECAgEBAQECAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQECAQEBAQEBAQEBAQECAQEBAQEBAQEBAgEBAQICAQICAgIBPkyo/7AWClvBcHJrOk05sf//qWKh0Mp0f0YOBwUEAwICAgICAwICAgICAQEDAgIBAgIBAgEBAgIBAgICAQEDAgIBAgEBAgECAgICAgICAgICAQICAgICAQIBAgICAgICAwICAgICAgEXLFBpbTlAlXARMkhPJWtghP77m22Ff49zVyMJCwgJKjR2g4RUXl7/+HJcEAtGYISUSTQlEAgEAwMCBAMCAgICAwICAgICAwICAgICAwICAQICAQICAgICAgECAgECAgICAgIBAgIDAgIBAgIBAgICAgIBKIO0//+qfdDh3mpRTVZfMtnDKAhIk/OwMRMQYFpBTpR+lpZ+JyZoZ1w5JBFRPx5OUEN7ExNhVDwnFgYHBQQDAwIDAgIBAwICAQICAwICAQICAQEBAgICAgEBAgICAgECAQEBAQECAgEBAgEBAQIBAQEBAQIBAQECAQEBAQECAgEBAgEBAQEBAQECAgEBAQECAgEBAQEBAQICAgEBAgIBAgECAgEBAQECAgIBAQECAgICAgIDAgICAgICYoh/i3KDmpX45Im26rFVUUhWgJKamGp8OSBTYnNiQ0ggDWtKYVdMWz8ilY6keX92cri+UUwvKT0XBSQHbl9IJx4RCQQEBAIDAw=="
+   }
+  ],
+  "clips_of_person": 2
+ },
+ {
+  "id": "amitabh-bachchan-clip2",
+  "person": "Amitabh Bachchan",
+  "clip": 2,
+  "folder": "amitabh-bachchan/clip2",
+  "spoken": "Hindi",
+  "source": "https://youtube.com/shorts/3Y4iFnUFd20",
+  "original": "original-hi.mp4",
+  "poster": "poster.jpg",
+  "duration": 13.65,
+  "peaks": "AAAAAAAYKExRLB7uzqtILi4eFkPD0KeLo6qbmJ7yvJuXjjEpapGfglVIZm9OXoT/wqxvSkxFIBxqVz4pLUpSOx66YzswJxoXFxVXOibb39erraXOi5XErXx4FxWjk3B5sMGlp4ilgFd5WDYtg3KEcSVddHyBWXlyVjWFd2CQimZYOVFyNWQ8Pl1tbC4sKxoYEVxKOCMdWEslFkdPNRQPFxUOEPv/smGjqp9N8sCHcWNbrlpLIGNhVyASKxYPD1RHIRsaRzEaEnRlQRgZZFc8JKvBtIRPKiUSFmpSKiMWTzoVPkcsIGgWHxIREo+KRSqNnPrVnIJadF6ki41xXLaGlKmEVliTTZdnWxyJYkktTFw8Jxg7c1FE+fj/73FCQDI/079ZSy+Kmk4f8vTzwktJJCcer6dUQDlmaz0//frirjyOc0EmseqnTS5FOT0y//H1oEmTVQA=",
+  "tracks": [
+   {
+    "lang": "en",
+    "trans": "trans-en.m4a",
+    "clone": "clone-trans-en.m4a",
+    "duration": 13.5,
+    "text": "They splash around in the ocean, in canals and lakes. Get the point? No? Let's raise it a notch.",
+    "sim_trans": 0.045,
+    "sim_clone": 0.425,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEfLokopLi0ECc///0RGTqaLZf//5qtyUqmZXVJctdy7jksvSDxXKyEIPFE0IjRbflPfxNLWwpI2mJNKJwE0Q12wons1ARY+OSUCAQFmuaQEAUpcAyCDb1tELQQTAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABo7l6ildmMtAgMCAABIsacXOzhBr8zFpDN8Ym9sOjE/DAcBIykYBgAAAAAAAA==",
+    "peaks_clone": "CAMCAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADT10p2KcmgXLLr//2mivenWde3/sHiSdaR0o22CpeTGiVNnw+SOWDMRO1drU7ZsrYfYmL6rr6NezMRoQBEzWHH/qU4rC1WkbE4eCgx/zIUkEmWLDlPsioRbRxZVDAcEAwMDAgEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABARlkdH6LiFE6ERQRCAdtxtY6jJFWfMTIfmyji7KTZktBFxQMVJtUHgYEAwMCAQ=="
+   },
+   {
+    "lang": "ta",
+    "trans": "trans-ta.m4a",
+    "clone": "clone-trans-ta.m4a",
+    "duration": 15.92,
+    "text": "வணக்கம், தங்களுக்கு. குளங்களிலும் ஏரங்களிலும் குதிக்கிறவர்கள். அப்படி என்றால், என் சொல்லை கேளுங்கள். பேச்சு, ஒரு சூப்பர் லெவலின் விஷயம்.",
+    "sim_trans": 0.208,
+    "sim_clone": 0.542,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAT//4T//wUBJNzTYldLIAQDAwMAAAAs1dhbU8e0/u4DAJWHcDACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABInN4h2Ti4qXV5QTEMyNh0UBAAACjVMdG1YSyYgT2E6NTUlNyQaBwETIxE9JgEDQl18ZUVZOSUvLBcFAAEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD36JAxOAcGBFY1QlUZCVYiULAQAaRFEvNCE1bDYvZmdJCBFTX2lHUTQyNiIPAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPICGcQgFJk5jNwYDAQEAI0xkaFNHLSYjIENHOA4SdmhUK1xlRFpGUkhGMzgtMkxCMTEMBQAAAAAAAAA=",
+    "peaks_clone": "BQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAa3/5D/yxoXPf+peFtQHQ4XFg4IBAR9dJiIaf/r/tAUE+R9Uh0NCwgEAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEdffZvEc4OFwstfYn5HZ1RIEAkGCT5fep6PnWdYaL46Vk5XYEE/Cws0alOTRgwOYbClfUiORCdSLx4LBwkFAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAADGFpDB6+j29SYV9AFrR8cjIdEgpPTH1DQHBun2VZfn9MNTGIW1pRaj04PSsICQUDBAMDAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABNWV6aRBQhHiANgwQDAgGPXSjT45LZVxmYGh9YiQutrdnVrB3UotXYkM/OVVPeI04Kx8UCAQEBAMDAQE="
+   },
+   {
+    "lang": "ko",
+    "trans": "trans-ko.m4a",
+    "clone": "clone-trans-ko.m4a",
+    "duration": 14.52,
+    "text": "어떤 사람들은 듣기도 전에요, 연못이나 호수에 뛰어들곤 하죠? 무슨 말인지 알겠어요? 아니요? 이야기 좀 더 하죠. 레벨이 좀 그렇네요.",
+    "sim_trans": 0.217,
+    "sim_clone": 0.482,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAuro2AgA+//+MWkpCYZj/7PzyWllpk5CYWTgWAQAAFnN+EAEAABRrhlt/jLqWV1t+sHy+w8a45cmNBgQDAQAAAAAAAAAAAAAAAAAAAAAAAAAAAxJ8/v/vk4yCn5JeioyY8PpNlplSGKaVjRoBWIS+wol3jXVikl5cn5pxi5ySEAEBAgMCAgAACxmGo5ZCm6d8k8qjZF9WMIbKz6mTUL2dK0qEx5aqaAUCAgIBAQAkrrajvM2iSwoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEcniw5diyU3V3gtSkY964S0SoVlCRfB0AAAAAAAAAAJnJ7tJg0L62jodeJQIALcTPnYsKR9PlzrqnnY2LMwUBAAAAAAAA",
+    "peaks_clone": "BgIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/5U8EA+C/6iAkGZtiF16aOygeWFOhYbcTEgUCwkIWVq4Dg4ICGuLtVNlkZeCaoFai06Ro1h4vKJODg4LBwMCAgICAQEBAQAAAAAAAAAAAAAABgdlou5vfHJv9+ZfsZNvkotaosBGRLWenxcSVKK1w2prflx+lGFEbXNLinBWGgwMEBENBwUCESJqjYl3bq+QeamBamxbUnxuT1FwV6ZnVWJdnpGgVA8REA4NCQQaV2Okfm1xZhAJCwcHBgQDAgICAgEBAQEAAAAAAAAAAAAAAAACPWGEoP+qUXZZUqVmYGXEOERpXkVsWBUJDAgJCgMBAUJqlZ+Aov+YjH5hGA0LQqejhGMVZLRzsHSLXV04GgsJBQYEAwQC"
+   },
+   {
+    "lang": "es",
+    "trans": "trans-es.m4a",
+    "clone": "clone-trans-es.m4a",
+    "duration": 14.14,
+    "text": "Gente, buenas noches. Kumar y los estanques ya no hincan el diente. ¿Entendieron el punto? No, la cosa va a otro nivel.",
+    "sim_trans": 0.078,
+    "sim_clone": 0.488,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHLHwll9XzOlqJQkDHS+F2sv//2UzdsiwM1+BX05KCwcOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACJ7ZlOq7v/CxZublTGAeUEPzPzGc1G84jSVuLeYiIaQhmJEs7xZd1NJZnajfVJFTkgmAwIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAPOLEeSC2mFBEw9mJl5DDwG4gSZeMcU9ZUhwEAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYX5iNXxcCAAAxxf9qA2m/hU5s67qy5tTcoAyTj5BxfF3p+30tDQEAAAAAAAA=",
+    "peaks_clone": "BwIBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKD//xMJda9x8LhEPFS6ate/92X+whM/LPry6UXSFKhMUAAEBAQIBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAnWmiIWUpdCpzIqmy3S7v+k0hOqTh26x/2N8q6Zzd39ygnhFdOxlmH5McIS9doA+YEAuDA0HBAMDAgEBAQAAAAAAAAAAAAAAAAABGMKihoPMk3JYod7HlHmp5okeWuqmr3d1dDwQDQcDAwMCAgEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGh2lYOR8KCQlJWP+MF2H/cYp30p6f2ePAlRi/apFmgGjc40s2Gw0KBwYGBAM="
+   }
+  ],
+  "clips_of_person": 2
+ },
+ {
+  "id": "neil-degrasse-tyson-clip1",
+  "person": "Neil deGrasse Tyson",
+  "clip": 1,
+  "folder": "neil-degrasse-tyson/clip1",
+  "spoken": "English",
+  "source": "https://youtube.com/shorts/RP-J6ZkdstY",
+  "original": "original-en.mp4",
+  "poster": "poster.jpg",
+  "duration": 42.77,
+  "peaks": "ALr/4nAZrPiEadwzVm1fJRcSlI1rZBsXiczVx6d9CQUEBAMEBAQEBQUIBQQEBAUGBQQGHiZXbqKZYXigwse3kWVjPEdWj1tocQtBFw9PSwkEGB5ze2IWRoRbSU2SrYkwEBAPDg0ODQwLCQgJCQgJCQkHCgkIBwcHCQcHCAYGBgQHBwYFBgcHBgUGBwcdFxIUFxUTTTwpU4OBloQZMhw3RhMYIicfJiUhFhEICAcIBwcHBgUFBQYFBgUFBQYGBw8YFxgXFBYVExEQDw4QDw8LCgoqCgkHBwcICAkJCAoLCxtrol6xvYkKEPj/fYN8JayzcntwYBlznX5kIg0JCQcHBAQDBAQFBAQDAwIDAwMDAwMDAwMEBAMDAwMDAgIDBgQDAwMVGhYVQXloEBR9wJ5qVDdMQKulgG1WRxEIBwkJCAcHBg00Rz9IO2+Em4yUfUwrT0dFOzARHReNeBw6JB4RS0kdEgwVHhkVFA8GBgUFCAgGBwcHBQURSw0UZHERUG81QDwLfHlhMzolLRQOEhAUGBANDA0LCwkJCQkKCQYHBwgHBgYFBgYGBQUFBQUedleDe4CSHEohoq6vmnmKYUEiFxAMCAUHFxMFBVBUZ212bhQVTk81FAMDBAMDAwMCAwMDAwICAgICAgIPGhkfHRUtUXLDzCc1JeLAnCQUJ1Px////8///+LCebT83OygbEhQREhEQEBERERAREhoVGBMSExQUFhYXGhYXFhIQERBYaZuJoqVUXnY/gNyHFRcrVIDZ/tEoJx4/coaQeKi0sHhfO0U1nblHIBglRxMkabF8TTt6kmcZEBAREBAQDxIVFRQTEhAQEA4ODQ4PDg4PDhEVHVqGpZGquHdrtuH/nDhONXxTExUXZ75yKu/ajzIwkHdgPD4wNFETGnx6NT6CY2h2OEFadJR3IRUVRUtQPBcSGXNwMmaDGDwyXlOVnjMZGUI4QEs+Dg8pkpV7RWi4t54SDxobGRseIB8iIhwZFxM1fpmAajm8mFCAn19cRjmJ1PaFFRUUNZKYi18rFRMTEQ8ODg0OHR4cFRUVFBUUExISEhEPDRAQEBETEhEPDQ87KJRchdj//54dEA8OdpmHMVtgENrmkk9HMCAPDxATExITETofdmpEOSchFV9qRD0zLiRfZkocExYSERUaGhgdFREQDjBhqsi+TFKZsSJtiWtLaKnh9MfIzZJRiYNgYYi9vNXp3Et1VzxGRks6T2hiVllSTEE1HxQNDBgYFxcTExUUEhMSEg5cj0EgmqCcf498bDUiHB0ZFhMRESdWvr3T5tvTzJwlM//p1JlXKSKng46agXZIO111gXZ1LhBCVCpBYkcPFElnSmojMntYZlw6GiEhHBkREA4PDzgzPDgTFGlUSkRHNyQVGBYMCwwLCgkJDA4MDQwLDA0KCwsKCgoLAA==",
+  "tracks": [
+   {
+    "lang": "hi",
+    "trans": "trans-hi.m4a",
+    "clone": "clone-trans-hi.m4a",
+    "duration": 47.0,
+    "text": "हैलो, हैलो, मैं एक ऐसे मोड़ पर आया हूँ, कि ब्रह्मांड पर मैं कितनी देर बात करता रह सकता हूँ, और उसे धरती पर नहीं लाता, कुछ विज्ञान-सिद्धांत लोगों की सोच में न लाऊँ? वे जातीय बनाना चाहते हैं, नफ़रत करना चाहते हैं।वे ऐसे क़ानून बनाना चाहते हैं जो आपकी आज़ादियों को रोकेँ, सिर्फ़ इसलिए कि आप किसकी पूजा करते हैं या नहीं करते, या किसके साथ सोते हैं, आप कैसे दिखते हैं, या आपकी त्वचा का रंग रोशनी को कितना दर्शाता है।या हम रेत की उस लकीर के किस तरफ़ पैदा हुए।मेरा सिर तारों में रहा है, लेकिन मेरे पैर पूरी ज़िंदगी धरती पर रहे हैं।",
+    "sim_trans": -0.016,
+    "sim_clone": 0.665,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkqplUXVOXjUWCQABAgEABBgzXUxYUUE4JAAAAAAOAgEBAAAPdoJMTlc/Dw8DFnOFZUYrNE9UEhMfLUZHHgNaXV55b2ZUZVEWDRQWFAoCAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABO3gxCpXDn0UlKJbw//+9Zx8RaGI6U3crAz1NDmxkUlJFHqjDpTwfGbvDszIFFHliHCd9a2Z7QSgYOg4GG01MGCEgCAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARVRMTyVdlz8OS3qLVC88YVY6lKlGX3NXfUyVjVgIa00hBAICAgAAAC9URR4sMolkGkWbr6uCLDAnaBcTQzxog0EYIWZYSUxNLRhCIx5TXlM5EihpV2yIhFlgSi8HAAAAAQYxj4BOGS9xmKppBTdOrHSx19/MqMDPMDOOUSsJVFAmKx0HAAAAIjqLo10Skd+5EhmKpmFrmmcofX09Hg83Kg8SBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQL/n+iYfi/zwe5bAG/////1RZVysg/8jv/9rd1B1ivTY+Cm9jO+rREgYFAwAAE4mIRb/b3hoGDTk8LYmUiBiGp48RTlNIHghOSUw8JBA5PxcCAAAAAAAOHSKotSYHCSxFHhgbW4GGcBdglu2/CwMSKSIaCjcRAhUlKDaXnwpRZzAHTD0cPDUMAQICG2J0YyhFSEpRQhR9fSwEVFotBwMHFUtzWQETXTs4EW1MNZabSQ4ZRDkkBVldHl9mLgEFBTBqj08BARFjgWMsM19FCUYmFQNebzM9PRECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA9a9fBW/P+xCAlfYhIZkogTp8yzN5+Uj2Q1M0BUY0EQEyA2FUI2CDxWDDdKWVNEUxYUPkIhGkgkDhEEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACGVrA//+Nd9O7XXPhcMvp19UWERFOV3J4Oy44roMic4p2LRKZsRFMjGgxEZ6YtDgIiJd+a4lkISMgGAsBAAAAAAAAAAAAAAAAAAAAAAAAAB9Koazj+cJQVz7Xy6ugEMHUz7LDolB/jJSkZKqjcoSPTBEBAQAAACVH44SRq1uSx7i0hB1IvK/X9MhjFjRTZnyDgkqCj0w4bSVQXiIff7lkMo+YQKK1aFxTMSsWCQMAAAAAAAA=",
+    "peaks_clone": "AgEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAX0VMSpj/wWM5BwUHBQMBDBs4UHrPsqXAgwUcUDsqBQcEAgIjULsvYrFHIRcFIEROgzVjUFNmQS9QXoaELRuVnUw1KDJNOEQYJT9fQw8FBgEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB3ca84GmGObEIxOGV67/9iRxk8vXlMjIwZO0t5EcucnZd9WXy1tzIaTV9aiSASHIdSHidWg1M5NyIzNhEHIC8gEkktCgcDAgIBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAACIldbOE9l5iQTMTddZh5LsVMrm5I9UE1TaFp4MCIYLCAUBQgHBQIBBC6SQFInfKQ5ElSn/5+NQUlgayQpKSw1ajgbMVSDTHReJRZON0pbdloWJT9RUj43KScmHicKAwICBA1L//80GGSSTVlOBUx60ZKnb2VOgXxjG0JaNRoIR0IhGhYGAQICKk+duUwceuukISy/jlBZXz41SUEhJAwoLRASBAEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMVr76g0Db51xK/7wIgJNqVmnAg24ww3lmfGCUYR9BWCc+CnVbTf+wGAwNBQEBN3ynJUdUZxYLNE1jFCY7aSpYVF4eUHF0LiOcTmJCFxkdGhACAQEBAQIeRE7922EVDDtjWTIvYaDOPCdqu3deCgcsSkViL6gTBiZCUEeMfBd5SjgHYYNKMCwLBQYFMGxxXi80NESFPCmGXyYHRlwpBgcVIXNqLwNKjm5xMrNSYoBnUiI4S1ovJGxNLmBpIwgMCBYvOyMFAz6AdWdPTJY4IjgYLAZ7fzkjPRkFAgEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAtojGEj//80MhiJgRIhi3cmY69GKZRmd2hMPVaPWyY6LS5ODVZcBWpnFS0yNCYmKBwlMhkPDx8TDhEGAgEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEHHWOU//9jWZ7Kb258QHnI0XsXByt6Y51UVDdHfDw9pdezHEr/vgeGv15yHq6ukB4EUX9RKDMxDxAWEwgDAQEBAQEBAAAAAAAAAAAAAAABACc/mrO6wFtXY0/O06KKCXB5WmyTu1tebHh3LEdXQ2p3QgUHBAMCAjZf6FG/nlN6hYmyNwg0kmiy4m5DCxc6UneBWUNXa0UzWh5icCkqPXRQFouNHSmPPkQiFBkRBAIBAQEBAQE="
+   },
+   {
+    "lang": "ta",
+    "trans": "trans-ta.m4a",
+    "clone": "clone-trans-ta.m4a",
+    "duration": 47.7,
+    "text": "அப்படின்னு ஒரு போயிருப்புற நிலைக்கு நான் வந்தேன், எத்தனை நாட்கள் இதைப் பற்றி பேசிக்கொண்டே இருக்க முடியும், இந்த பிரபஞ்சம் பற்றி, அதை பூமிக்குக் கொண்டு வராமலே? ஏதேதோ விஞ்ஞானக் கொள்கைகளை, மக்கள் எண்ணமுக்குள் எடுத்துக்கொணாமல்? அவர்கள் அதை குலாரீதியாக்க வேண்டும்; வெறுப்பாக இருக்க வேண்டும். அவர்கள் சட்டங்கள் உருவாக்க வேண்டும், உங்களின் சுதந்திரங்களை கட்டுப்படுத்த, நீங்க யாரை வழிபடுறீங்க, வழிபடமாட்டீங்க, யாரோட கூட தூங்கறீங்க, எப்படி இருக்கறீங்க, அதற்காக மட்டுமே, அல்லது, உங்கள் சரும நிறம் வெளிச்சொளிக்கு எவ்வளவு பிரதிபலிக்குது இல்லை, சரி? மணலிலுள்ள ஒரு வரிக்கோட்டுக்குக் கிடந்த பக்கத்தில் நாங்கள் பிறந்தோம்? என் தலை நட்சத்திரங்களில் இருந்துள்ளது, ஆனால் என் கால்கள் பூமியில் இருந்துள்ளன, என் முழு வாழ்விலும்.",
+    "sim_trans": 0.055,
+    "sim_clone": 0.603,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACb4mAAD/0Um8q2BKUoRLFQAAAAAAa52xjXcpCgAAEWF3b32hpIpLaRYTdTgEMGtjy4VGdoTK2CUAJKGlt5GgTylRZVZWo6NeJxcIAQMDIVP+iwUAACXll42sn0/k9P//OwIXdIlAOiAZNTV2gisBu6MGCk9SBgA+iZBRP0E9CQxhYDwuclNiVkkKTl4uPBonKC8RDwAAAQEAIkBKRph4BQCiosYd7KlBP0OGNzeeWAQPKV9IGQQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc9SzI0FQUCDhQWFikbARo9Aw0yLxkaOE6CmqZ5Qj00MS4aAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACls///QgeC/hXl7d1QmaWg+QHri+96WoQkWd4JkT5qWPl1VS0M1BgICAQEAJW+XHQAAc9F0VWJaWT+Xq0ZuGwARenpASkxNTBYBWDIIS1JhaWEyOyMSCQAAAfT/6sv//8pM2PSMblUeAQEBAABB+/9nwqqXFQAAAB1SYmb//+72ZWVLTnyASrX/9MIQAAJSgj4vfHNfMjJVYy0QAgAAAQAAAAAMHIW1c1gEALPImHUWQ0MmTHZgDAFfZChYU0YnI0ExFAEAAgGe2HVygkMwYUAhIiBGdhEAAFJfIiBISSAWCyQvKTYgYHBjFQArPRcsKCEOFywXEAIAAgAtMSEhYm4/QSUcHx43NUZjQCZUZFxEJC1YLEM3DgARcWsDADRFCwBnVS0XAAQ1IwoAAQIAABEga20/JHeGQxdK3tSloJNSU0EOSGhLOjhTfEdCNTcrF0thTSYBAgMAAAACI01vZ2VhXnRDYxpFdXgKAB8wHhtTUj4jDyVugHlYMCwqNCsAABkiHxk1GAAAExMSEhBMWDckEEFHJgQBAQQTLhsAACQxJR0kKSQdAQ8hJyEQDSI0NA8AAQEBAApGUSo4HgwAPXRyWhEvDTgtAAAaFC8qFgsAASFIRx4cKSgVGxoPAAAAAAEGBgcFCA4LGyN3clJAEUQtPkcgSTkQCwIyPyQaEAAXKikZDwEEEhMJHyUDABwmIiANDwEADRMTDBEHGxQMAgQMBgYCAAAHGRIWL1I4FQAAAAAACRYdRFpGLiMPAQAAAQopLUxiJTYuEB4dDxUZGQMJDgsHCRgkJCIFAAcYGRAAChgCABAWBgAAAw8SIRsJByUaAAAgFgAHGBYAARwaCQkHKCcjDQURFwgAABkjJCkJBxkeIxQBAAAAAQgVEwcEACE4MTAvFw8aGxsAHRogAAIiHxoMCCQSEQkKDhQXChQUChIVBBUUCwAAAAgfJiccKTAwCRETCAYAARRFPz0sDgwUFAwIAQAADRAREA4LBhEUCg4ODg4HDQ4ICxEHHhsbAwAAAQcTDwkGBA4QFCQjLDU8Nx8QBxAQBgYAAAAAAA==",
+    "peaks_clone": "AgEBAQAAAQABAAAAAAABAAAAAAAAAAAAAAAAAAEAAAAAAAEAAAABAAABWFIbBQz/+muuuHBZU101CwMDAgMEZrXj6LQtDwYEJ4C53Oz0tpCZnRNsmikKM4B3dUdOWGqTsRMIQ5d2e0dSQiY4aW5ai2w7GBEFCQsFLGz8uwYFBFf/Zoj/p2J9Z5SbJQlUhpJJORklUFy2lisWrjsEIlk7BQRHlLNzcl5YBhNjWk1Fd05hQEoKSFktJyYsLywaDwMDBgkFNl9wYKA2BQiCudBA6MtiWl3UVEB4SAYuRIw5EQMCAgICAQEBAQAAAQAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAQEBARIqJFpNGhMSJER6dXQXTCqPChxcY0YqL06DRD5PLyggJBwSAgEBAQIBAAABAAAAAQAAAAAAAQAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAEAAAAAAAEAAAAAAAAAAAABAAAAAQAAAiBv////g/7ZgbjFnCofkHNwaYyXi5p0fAYfXmhSYYVuLFw/RCwiBAoGBwUCMD5AGAQFYb+HYHFfSmufj1GdFAgyjHk6QE5Dah4NTCMVS0czJCseGhAKCQQCFY7/jrb//3Q0//t/fFASDAkGAwI6ZJhI16JjGwYEBixijIf/+J7hnWqLV9XJR5aQclsSBGJ9pzlOg5RtZl1lYC4aBQQHBQECAgoLLI3hzZYHB3lyf2Y+gVcvWoeCCjZscytrZ2dVNDgiGwYDBgpBjDzl8z1rhWNEW1NBRRYDBNjjfEd7wD8mETRnU7pwTlBFIgx4eTRHRTpCLyscDgUDBAdUXmRonXpVPS1DXGaMjuDzgW+HyHxcQVdyUXWDFARERzUMBJRoBg5TOEEgBRYpHwcCCgMCAh5VnJhWR82APyRdcGJkemq2hVwUOGqFfXJykUpXPFJAMn+CajIHDQgDAQIJLoOBZ6uyvaGRYkY4Mj8YBk9FNimBc1I2FjYrOjpCWYRRNCUEBTttc1VkIQQKSFE2NitES2A6JUlFKAQHCA9UexkFBWqWRURXZFs4A0x0TlcqI0BCOxwEBQUDAhE2KitEGQcHQDs2LSw+MCQVAwtXTyMhFwgDBR8rMm47Yz0+ZD4RBQQCAw0ZLVEiHjRFoYjL36egXZZhlnhOl/KCKCK30H52QBBQqMBURwlAk3crUmITDINcZ0w9WgoHRlBqWVwyVzo+Cw8oEhMPCwwhjZqbu9I/KgYDAwQCHzRkkq6Ck24fBgUGCx87TPj/m8KVl8xjWYZ8NRFeZzgRHik4m34MBCKBmSIENFIGOX+VDgQELnRcm31NPVc/BCUyHQMoPSMEIbhpZUAuOSgvJCBtYR4EBYSZ6KpjQ5qNjDELBQgICSp4VkAFC3NRaYyxTFViQSgKeoV3CTLfb4JDM187PS4xUmReYS9gPGNfH6JlIgQFBR0tKzFHNlo1REFfMjMEMTRARpuLbjZxZEYjCAYIVZp0SVNbOWFrLTUoQSQoPT4pNCwfIiQeCAUGBylHPh8WHEV7cM2maGouLDJLG05CFhAJAwICAw=="
+   },
+   {
+    "lang": "ko",
+    "trans": "trans-ko.m4a",
+    "clone": "clone-trans-ko.m4a",
+    "duration": 50.04,
+    "text": "좋아요, 일이 여기까지 왔을 때, 우주를 가지고 얼마나 더 말할 수 있을까? 그러면서도 이걸 지구와 연결하지 않고, 과학 원리 몇 가지를 사람들의 생각에 가져오지 않고, 그들은 집단화하려 하고, 미워하려 하고, 당신이 누구를 숭배하든 안 하든, 누구와 함께 자든, 어떻게 생겼든, 빛에 얼마나 반사되든, 피부 색이 어떤지, 모래 위 선의 어느 쪽에서 태어났는지만으로, 당신의 자유를 제한할 법을 만들려 하죠. 제 머리는 별들 속에 있었지만, 제 발은 평생 땅 위에 있었어요.",
+    "sim_trans": -0.072,
+    "sim_clone": 0.641,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMml/2vDLuIMyHwcAAQEAAAA/ZYeDfWtslYZMRJBGFe3vPV9HOy0oHwBVzZIif1ZpZxgVFWM8BQywuaAlAgECAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWJGqifjiKdI27TP/lJHQabXNyWW1yS8vDt8JZNVFIsMeRcZKDKCpASC8xKCoURVMZAAEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGWCZz6y3rJNhdKA2a3dDNSrDuIUZYGhARnNvytKAXj8fOjyhobaoSaiZORoMBg5hXRkCBQQBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOGY6Dtv//GIZzlX1eXW82gHsxA7bMMD5JbGpdTkImqrzEsD0riYeMQFhCOz6+j3OHEBkdS0CJfVdMZaSMIRoEE19ZEAICAQEAAAASGG8ninuLaUYcPUFAFAUBqve9NkJrdmJkSWBQKj0+E0hLIQICAgAAAAUpLTsxfpSAmYlNWT80NAg4QSYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACSNjYWluO11Yn6hCGF9gMXuQgXZhIiU4SkaMw6qYkHZ+vVlDDBRMlWqTnnSvyVlFBwMBAAAAAAAAAAAAAAAAAAAAAAAAABmYmTqtwOz/bK/aaTsy2swoIWGGFrCJVTMHAwAAP4mDBR3mSS88vl2UbBdXVAQOtKNdEAIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB89SQVOS////dG5okj/////UyJC7aB8artsoZpNuJ1DBQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAECktXBw/QyUXbi1haEZBLAAMdlg2LB5ARAcCAwEAABtdbcC7zadqZWMoIwuhc7OrdwYyRVY4bBoFFGckY0wYehQLD4N/epx/IywaEhUtRCscF1poCwEAAAAABBJ2aC88NEs4g4ojKhRCSCowIj09IAAAAAACISUtTDpSvWY3bmsZCxZMISk4OCgEAAAACU1pbSceSkIpTkYRHBkOFAgBAAAAAAAAAAAAACNULlG5n5JYD2GEsL5kTTVeWisqDiAZfodfRxQ4ODMnJ08QUVQzIhpCciUuLUCAjoMWCgEDAwIAAEw9Pf////oCUzrPv52MWwsbF2BQNzJTaT8fBIyVVCgvQnqNXx8mTjQZKS8mGg8BAAAAAAAA",
+    "peaks_clone": "AgEAAQEAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAABInaAv//Bv1E1IAYDBAQCAQI6Xv+r/lBYn2xFo/87K///K0hUZjskDwM8ybs7i4UsJC86QUElAyzCnWkeBgYEBAIBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEPRoO1NEWdX8GeQ/fWKEs3rM2mSGprZn+3qJ1FLp1/RkhGQHl0L0dcWCdCLiUSKykOBQQDAwEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICHH6Z+o6TfH44jagkppA5JTWDdlAjjm9FP2VzrZhxUCUdKCaajr/CM5CBGRAKCxBzVxEGBwgDAgEAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITIkxFXP+nJIGAqnFScGRJb3gSCYaSRD5Zh3FJVCwrb3q1jVZJlIm8VVZHUkGnWKOqEyIrVCxngmpuU54/Gg8IF3RqDQQGBAICAQIWH3Mq37DYXFgdh4I7IQoDrv+RR0ZQbUhVP2BVHCUkGHh0GAUHBQIBBQwnQVxTqMVWZHNkVCgkIw9ZZBMEBAIBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEzxJVWRDYG1vnso1GlJiL4yRl6tWP1InVE9dzXhaajmasYk0EBQvQFBsdlXP03MvCggFAgEAAAEAAAAAAAAAAAAAAAAAARCppFv/+dPqUm2/Yxdo4XZWL0p0NMDHgxsIBgMDIWFjBTT/SFJBwVJqRh1CQwMb9r1tCgoHAwEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAihbRwSOaP//oHNlXUe8yMbhODJMb4RORZN0cGOVx143CAgFAwEBAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABIVs4hzRujkBjqTR2siwmHgMjqaddKSpDTwkIBwQCAiBulJ6Z2o1Pc2tTThSnY6+SMQstZVNpix8TNnFHgTxEgBIWGn2NVmhdLykTHiEkIx0kS3xXCQYEAwIBBiQ3NUIuY0ZBa2tlXSUuMTtAMkxEGAQDAgMGT0JDXkJFkFI9ZnkUFiAmGCg3LSAGAwICDyMiMjQnZlJBTDMSHxQVEQYCAQEBAQEBAAAAAGFlaWHButFZKmGq/Lefh1xwn2YsKSk2SsOqhiB0mXJYUG0gkplTNklO1CtFNle125omCgkMCAYCAZKBZrz//zULWEt3hOORbQxVLkxqY15YxlVOCZnNfk9leN+lVUI4VSpNVDYeGQ0EAgEBAQIB"
+   },
+   {
+    "lang": "es",
+    "trans": "trans-es.m4a",
+    "clone": "clone-trans-es.m4a",
+    "duration": 46.32,
+    "text": "Llegué a un punto en el que¿cuánto tiempo puedo seguir hablando del universosin bajarlo a la Tierra? sin llevar algunos principios científicos a la manera de pensar de la gente? Quieren tribalizar, quieren odiar. Quieren crear leyes para restringir tus libertades, solo por a quién adoras, o no adoras, con quién duermes, o cómo te ves, o, ya sabes, qué tan reflejo de la luz sea el color de tu piel, o en qué lado de una línea en la arena nacimos. Mi cabeza ha estado en las estrellas, pero mis pies han estado en la Tierra toda mi vida.",
+    "sim_trans": 0.027,
+    "sim_clone": 0.654,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP/////9Z////////raWjlX4XaYeKgHFvHDxtRSACidm864Fh3bgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGV+KpT44CnBiDSdGnoQyMQ5YOww8coBdY0NeUVMignCSpTtOy5s2OWM3TUUqLCEeFUqDXkA5XU0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB0sRzUweWcYF5O/lFNCYGdPOyIEMl1tcUc+MxUCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJzteXUc/WXNNxNHe/7pgN05DUTcmCUtLQzRFRUANPFQ6J1JXOTQPNCIMQCE9QDBGcVloL01NUlVTfWlNKgs4NSggVoVHQlNIbBAIXmhDNAcuJQoAAAAAAAwVbXaAdUYuTDhBSHGdMScTKSGp4qAxFQABAQEAABJKbGNxPVZIPBwqa8DESCMGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZaK2yn282KJKpqbSRVFexpAAAeWscDTB9Z3RIRVIYDCM7QCsjCmVbJQxQPRQnNj1ZTRwJCoKffTYqIhUEAAEfHx6BcUaBFQ10aHhgCRxfXlluUTdGVlFPLQ0LAwAAACZMVSo9W4p2FE1RYXRfFgsLAAAAPEwrKSAhT180JxUzd5N7WSIhEwsLAAEAADxBBxZody9XQg0yLzlJTCsREAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMW3FHnrlFH4jJhkQ+KBIEAQEAAAAHhpAWpqM/YltsFgcmY0cLX2U7akGHbEtbTDknIHF+Z0YjFVFMaVNAIEIkFzQUDUhlbE4dAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMvc0JxKHxnC42H/92eLiGd2VUKFij5PWU9onZtlVrm7fY2QSpF5YFsiIC5WXT9KOxUPAQAAACBtaw/H9bLN7ZM1Y+3eexUHnr+LeWBEVkYSLS8RAZWkyosaTUYeEAkAAQBvh3pvOkxDGgEdepWQHWt4NTsYA4GRX2lbLVtKCSpst8dYjn8zwcmrhZIvNjQkSEM8HA8FAgAAAAAA",
+    "peaks_clone": "AgEBAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAQAAAAAAAQAAAAAAAQAAAAAAAQAAAAAAAQAAAAAAAQEBQf///5Ugl83gt52+gHBnZUUIOJ7LcXFPCjpSLxMFJnZ2sUwvXyUBAAABAQAAAAABAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAABAAAAAAABAAAAAAABAAAAAAABAAAAAAAAAAEBAQEBI1ylwGU8Eb+YDSBjnaBYPRdlOg9LfnCEb1FjYEM8mnd2VDBOnGpRN4MvR0UiIiAhGUN3OjVbPBwAAAEBAQAAAAABAAAAAAAAAAEAAAAAAAEAAAAAAAABAQAAAAEAAScqVFQ4RUUWFjh+bVRJUk83KhMPIWp8fiIeGQgFAgIBAQEBAAAAAAEAAAAAAAEAAAAAAAEAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAABAAAAAAABAAAAAAABAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABN06GbGpDgrBZnZX//2NXSV5hU0kbDn1IX2lflJ4bYJtETFljTyQcXSkXXBIjW1MsekBFNjA/TIRtgk1ZHBJFNi5VV35hVV87SBQWrJ6BJSkuJQ0DAgEBASU1e4W3ckIXQnV8YVlKMy9NY3Ocf08hEAUEBQIBA1pefGtvVkdLMSs/4v94HRIGAwMBAQEBAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAtVJ6oiFlCKF68lbNlT3vj7F1HoYY8FjKBbIc5f0Z3H3xhSzghFIRlKSFYLT5IU1BATx0RK31raT4qMz0cBhZMVlnWqr7fFRyqXko3LyuebExJNWNri0onGB4iBAMCAjFhbEV1jYJUPZKPdTYxEy0fBAQGaoNcPFU+oKlGPxtEqMVDOScVFy8ZBQUCAzFcDyrOmGuGNipnUWdjaicyLwcCAQIBAQEBAAEAAAEBAAEAAAABAAEAAAEBAQEefpRl+/9ddGb/dUQtSVIKBgUDAgIw/8MSk6FaQHp3EhByoj4dhI9dfEJPPVluXmJ8VoJmX0oXJEBHaFxJMVUYHDYVKVCBrC4lBAMCAgIBAQEBAQIBAAEBAAEAAAABAAEAAAABAAEAAAABAAEAAAABAAEAAAABAAEAAAEBAQEBC7mwfXpTC2///7LNmVqfVU1jOkdmSD1vZld6cGxWTFpMXX9sX3ZNNjlGfFhyd1FCIiogBwMDBy5cXFR/olHR/5OPUKuRUGoT0Z5IamBIQytDKU5gHoO/vV0yKSQ8RCIFBQOexnpXTGFOYgg9sa5KbE5QPjlEIWx2U3RTU0tBCTyR0JY1ZF4hjdORYHUrQikjOUIjDw0GAgIBAgED"
+   }
+  ],
+  "clips_of_person": 2
+ },
+ {
+  "id": "neil-degrasse-tyson-clip2",
+  "person": "Neil deGrasse Tyson",
+  "clip": 2,
+  "folder": "neil-degrasse-tyson/clip2",
+  "spoken": "English",
+  "source": "https://youtube.com/shorts/eJrpwjFcErw",
+  "original": "original-en.mp4",
+  "poster": "poster.jpg",
+  "duration": 30.56,
+  "peaks": "AAQbFJVaJ0QieqzSvtX1zUBukJQziJ+OZAmJ+9NTTV0qVaqmX5SUmnsWDR0iKTE00/PfvqFgqb9AQsG7ChUNf4lMPAgH79LuwRUq9ferlRIKLd+gk3+b5R0cR/rt/8hBCggWbLG6rvT1qnETTKuno6Z8Ez+C4IkvW2hHTDZX0fSqEx4iFQ8O8/6TDwlQPVmV2ebn+L7SbIghKCQV0vIbBmFA/vX6oB4fJ/P676+NH1qITDo6ZGpCgq9u8/h9JSRFdYuOinoxETiHZUg/TkY4GiErERQm9fb4+DZDHy6subTVrh4bGjT48qRjCxo1SzoaDDBFDTJihMR2DBZhT5zzMzs0Mz8UByERCwgGExofGicsFhkTCRQbGw8ODg4SHB8f6e5vNvnqgyHl0oYodR/75en8xUUoJBgWlOv8/d7WXf39yk4kT1OzixalaJaVjo+GUCsbFUBRXlxOORA4uvr5qp+cdiwOEmx09v7fNu/5dB0qVU0fVlpONjAnFw8PEtWpJRZAQDExQI2fe04ZFEGEZzcgH5zemG42PoBPS009N0IyJTxUTiZIUTAwQQ4MPDwnHQkPHSdFUWRSDT5INScxPkoZESEoI9Pt5nl97+c2EgoLDDz5475KJCQfJf//r8y4SUc9N0AZFPvwxgsOO0Z1QxgMFClV+9n38UVPyv6+q77493oaTfr//PK7r9L78ygyQeLPrA8bbJ8x4s8/GBbR+VBAWFn47H/K/Px3TUAz+fuKUbPqDi6S19DLUuf7fSGT/utY17EZ+/jz7SUZh3AMIP741o4pM1FMQi5YfBgv8+734kpWvPCH7/HJUCxSnKPR3FdTzvTguaCOFhoPFDeYdIhh7P2ti0wWHh5EOiwnKAf1/P/0hxMULSmdVmNmHC1eZHp5hGI+GxAPDgwOGCf++fz/9P3+9/r+6f+8g6is2nNfMRweHCQXHRwYGvv9+tKBEhdI9PPuz2IcRzE0PigNDQkXLkr8/NmNeavTso+z//ZzDA8WlbvIkxUUCg==",
+  "tracks": [
+   {
+    "lang": "hi",
+    "trans": "trans-hi.m4a",
+    "clone": "clone-trans-hi.m4a",
+    "duration": 36.08,
+    "text": "एक छोटी सी कहानी वर्महोल्स की। मैं शार्लट एयरपोर्ट में था, वहाँ पहुँचा और सोचा कि थोड़ा गीक-सा चालाक बनूँगा। मैंने ट्वीट किया, “इंतज़ार नहीं होता उन वर्महोल्स का, तब सारे गेट एक-दूसरे से लगे होंगे।” ठीक है, समस्या ये है, चाहे आप जितने भी गीक हों, खुद को जितना भी गीक समझो, हमेशा कोई आपसे ज़्यादा गीक होता है। ये एक अनंत स्पेक्ट्रम है। तो मैं वहाँ, अपने आप पर बड़ा गर्व कर रहा था, और कमेंट में किसी ने कहा, “डॉ. टायसन, जिस दिन हमारे पास वर्महोल्स हों, आपको एयरपोर्ट्स की ज़रूरत नहीं होगी।” वाह! मुझसे ज़्यादा गीक निकला, पूरी तरह ज़्यादा गीक।",
+    "sim_trans": 0.023,
+    "sim_clone": 0.632,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1QUADDxIBSXFAMCwkMgs3OTxYRVVUHQB65cKNqpWBXVw/MQoCAwAAERMLCZWcxolaUyxKbmtzWSZPDxwoGgcADirH6FldbdPq59VEW4BFMQ9+hpYqAjlGagsMQHRRDFmQdg0EAwlsQbb/EBNuKmMjKoqTexYEaZGUMkVqoa4uMbqiIF0XGkVjb5y1PhQNIFp9PBxDPP//GzjE4q7P01wRB4dnPzoeO0snAwMCGby6nqYvAi9VdooXBB5FiKzbZQoGBQAAAABpjk46JLifL9r///+sOoGPTYJNWWJMF8O7ZgNYZ0hFJY3EqGA0MmaBfC4dIW26pS4DAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHMPxwzREHV1f+dfIYjGZCTlG4VCxB7gXAaDUE7JyFPhX4ocXw9oJYZXncwJx8SDQsCAAAAAAAOInZ4Liuudx8DAgEAAA8flL9Jfo0sJmGrmmAjX3JNUnErAgEAAAAAAAAAAAAAAAAAAAAAAAAAE8/wa5T//1gRGjc1CkhYbSIgMx0HEyQxJxUmKkxGDgICAQEAAgkKTUEgHi5ibxseSTUJIISYazg8EgkhODoMFR1YTzU7FDxKOBMBAgQ7pz10ZUw/d6t6EFNgRBJtxZcIHCtOUCEgVIOSYUxkPAodLisJFiguAzhFCxEDAAAAAAwJNWNmcFWJfAoMAYfXmp6dQDsRS3BLBoFkAwAEQzISDxQZAAAAAAAjeU8nt8bHu6vXW3a70XoJAQEBAACOthEHUmZ5s9HMlwQBoYVdB1Gw0/+aBJ7ap1IGFYFyaJB9bWYIGD0sBwMBLod/DAAu1YhXlGxdExxDkA9Shysggj6NVynMSsPOXAUEAAAQfoA+ARN8mhTNuZxJMTFmMBwCAgc+qYYlC3RRKzqZRszUd3MIsr2GHhYhbIRbIB4gVGJTExtDVU0qAgIAAAAAF3eZpJoJBQNCUh4JQFpyTQQhWGhTDigTOy0SVl4aMzNeRwMSIxUZGBgcFgUOBgIAAAABAgIslLWupVwVCwIAAQEHKUocIkQ9g3AmN4q8rRKLhTgOH05fBwkSKQoGPlA/AwIBG09ARDpAPA6BmVtMvM83Hi+XqogSUj8LBysbCwAHAQAAAAA=",
+    "peaks_clone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4YE0EIx4CY2dGODk5GwROX2lYUJFlDAaZ2jlhmcKFm5tPNQUIBgEBDA0QG+Ts8a1GPSdYg5BdUylWCywcFwUBEESYjV9ZlOz/3ncucqERHyNMuW4TCHt2gQgkN7o7HEZTLAoIDwtkJcS0C6tqLFwdMWpgLgsFmas0OEBtqqcVkr+dPJIKOGBMc7XPIgoIQXreG1Brt//WNUOboEmDpzMOGVQ+HBwTGB0PAgULVtTR5PAZGSNZlogpBTtppph9LQgNBgEBAQFajmAqPMZESaqe/6lTMYJzYIFDTGEtSXdXJgt+d0UqFaqWclksKIWFVi0pHKZnWRQHBwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2yED1KTk55sOm/2ZgOJsvYwzogCBp+jUMbFjoyKTlds1E8nOJGtkY7r6ApOBsMDwwFAAAAAQEjLKixJHb/oyEKCAkBCRwxv8Y3yp0rMZnEvEM8xNc4da4mCQYBAAAAAAAAAAAAAAAAAAAAAAAAKqBsTP///xUXNp5MHUCQdhw5QRUHNDqAVR4sXo9nBgkKBgQBCA0QZncWKTOIixdCxycXLYevIFJGEBcvi4oOSzRDMV0/Hn5yQAYHBwoxbjzLsEhpoNApG3BvijJTclwMLDKDYy4nnXRbQVyRKRcsQyYQDiAnBxwkCw0GAQIFAxQYnd68boqwlDYKA5m1RcSuPyoaOEhPBqhfBAMPMB4NDRkQAQEBAQFlfz45rdzPa+r/RmWIjUIJCgsFAgF6hQgXQnZsiGZaQwkWr4JcCGCvi7guCuW6QykLIs+BRXosOTIHHh8WAwcCbbiaDwaP41Xc/7M4IySF3BCGgTorZk+7XoOFKndxLwoJAwI9oqw2CCearA6OmKZiOm2IWhoHByCM7rI1LOGXOjOFZNzw/1wIr7ezJR0glsOCNzAsiI5RHDNad5M8CQgFAwEBIGeRiYEVGBpYgB8fppKLMgo1ioBbKj4uZlIwe4c+VWyMTwkYJB8lHxQZCwcJCAIBAQEHBwRKlL+LaTwfEQQDBQ4SaJQbWmxOxqk4StHQ5hXcviEXY7GfCBEjQgYeMS4TBQkCO35xU2RuMxGoqHxH3fs7KkeaqnU5ejENHzcqDwIdAwEBAAA="
+   },
+   {
+    "lang": "ta",
+    "trans": "trans-ta.m4a",
+    "clone": "clone-trans-ta.m4a",
+    "duration": 41.16,
+    "text": "நான் ஆய்வசாலையில் இருந்தேன் ஷார்லட் விமானநிலையத்தில். அங்கேச் சென்றதும், நான் புல்லவரே மாதிரி செய்ய நினைத்தேன். நான் ட்விட்டர் செய்தேன்: ‘வெருமுழுக்குழிகள் வரி வரும்போது, எல்லா வாயில்களும் ஒன்று தொடையும்.’ சரி, இப்போது பிரச்சனை. நீங்கள் எவ்வளவு புல்லவராக இருந்தாலும், நீங்கள் அதை எவ்வளவு புல்லவராகவே நினைப்பீர்களானாலும், எப்போதும் உங்களைவிடையிலும், வேறு யாரோ இன்னும் புல்லவர்தான். அது ஒரு முடிவில்லா சீரற்ற வரம்பு. அதனால், நான் அங்கே நிமிர்ந்து, இதைக் குறித்து என் கொம்மாளிக்கொண்டு இருந்தேன், அதனுள் கருத்துரையாடல் திரையில் யாரோ ஒருவர் சொல்கிறார்: ‘டாக்டர் டைசன், வேர்முழுக்குழிகள் வந்த நாளில், விமானநிலையங்கள் தேவைப்படாது.’ அஹா! புல்லவராக காட்டிப் போனார்—முழுக்குமாய் புல்லவர்தான்.",
+    "sim_trans": 0.053,
+    "sim_clone": 0.644,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJnL/8P////SYKg4AGm2U+///hFOFgD9s8ezd0oekO2t1S4xjZzMy5P//9zQaBgApUWCC0dv/6GQ70LsJFhJfUD27zqqJdH6GhpJ8g3IBH5iRKgcBAQBGxpk4N+f/4BAtTOq+Nyq/vJiAijctGAMEEWS7ro5zKCACESBKc//bc8O808uxMkmZpYBJXIASCzo8PVBpTZeMcBocXUZLgB1bJFU1BQVOPB8FBAABAQQVxbSxijMeBAARVFsnAQ16diIWh2ZPNGliXBwEAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ+k6V4bC9ocIVNAAkDU4WEfU2AYUkhc3hlaVCRf14gLTE2Jo1TFQEBAQAAAhBKfjhESezy5YFWgd/+xmV4QB90WWNhKRYPJkwxN19cXgNBVUJhNU1HFwkBAgcjhYBjWCYGAAAAElEZAVhXaldACxNfaCsMKXFWRy8NAAABAQ0sRmpkNSltVCMKMlpPCAaBi2RjN1cTAAYpQDZTeGt+f5CQgT4FBiAaIg9daVtBVkkVAwAAAAAABjZPVEMuQStleWEYLywKIjYfAyqDQoA8FxoABBAaIl+XXd2PpqaYC0IdLi4tFxwLLSABAxkdERIdRkE2GC0qFDQkDwEAAAAAAAUUSTkEAAAEMzY4QBBFMwsFAQAQHx0UVGY/TzALJigyFx0XHiYQAgAAAAAAAAAebXpwe01BDxtyfnB+Iy4kHwYOBwsKIxoIAAwSIy5XFygZCB0vEg4BAAAACRkcFyEWIy0mBgEIERUYECcOFGZtbB0uIxscGzQuABY4FjUzOCoJAwoEAAAAABc4IDYuWldbOAw5OTU2PD4YCg4rKCAPEgYbGwwCGxgQAAACAgAADB43OykGBREjJgsOGR4uIgUDDBAHBTBZVRkLBQsNCA4REQkFHSIoCgABAQElRx9DNis1Ew4AGlRmLSUBEhwnO0hIYFQlORAGCCQoMR4gIg4EDzBKOkMXGRINDBMJEgoQEg0OBhMYRVA9IQABAgEGkX5zEQALV1EFBI2NOh06O0sWBwACAAAAAAABDTp0eW4iDiEsIBwDEysoHiRMIhgiDQ1CJjs8Nyg3FgoCAgIAAAADGiMUP2hUMT0ePjIwMiclExhRJggALTkzOkZCMAwTJQoAPzo2EQ8FAAAAADszFRyInI17OAkCAAAAAAZMSj9WkIw/d39wh18eaD0FMmJgVR4EPi4DCCQfHyQvHxoDAgADBRcuMDJREQEpRBtCb3NXIgUAGyEsMGZVNEYUAykwHQoBAAAAAAAA",
+    "peaks_clone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABLHSWiYFzgY0yHAkEKW3Fsc+OZVT/4TtNzdjDva6VMl5kf7Bzh1I+vuz/wEIbBgVkWWiJh4ff8z45xt8wGkFaRqSGkmmfTqxVttSKsiEFPsJ4NAQJBgJJlV9jSe3//w6LUv/pTCrom1+MtlsjDAoJJWRqinpgMRoFIj1sWfe7T9nforupOaCZw201cpgLIU5VU2WyVoB1WB0lilVdppKCPk8+AxJFJQ8FBQIEAgk/aoFejUIfBwUahKAPBDXXYS40p8aab7W4sCgGCAQBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQRG6P7DlDR+n74kBhUOWpWWmdu4d0RFjmGfh3LuU28sSlphXsZ9EwkIBwICCR1n1F5orLLY/y1Ub3WanXmNblPRnMBwIBccUJBIP06cSBZ9mWF+WXpoHwwFAy9Bo/SLjjEHAgICKm0VFZORoSQ3B1RrsTkkRpkpMhsIAgIEExxKeJB2TWi6eycVSXZhDx1whG6LT40OBRR4a1KZpkm9nIVGWiMMF2RMTSZWU04uj2UYBQMFAgEBIll0hFt4m0O4mHpg0nsUb70XCo+e/f8gYlQFD11GR8bQYuOv4qqXLW4hrLtFXnVlqWEGE31FNTM3RU05HSonIFg2GQYEAgIBARZ2tVAJBAIShol1e0GZWxsQCRBIbV8tm67UvYk2nnqiaKGCamorCgYEAQIBBwVd9Ori7eqgOqml/6XnRnVqRxcgJTM2TUMIBSAoHDdBGCwRBx8nGBADAQECFyk9L2BKk4E7DwofNkV1VIQ/aaKtZD8vPk+kjKFMH0lhIDwmLi4aDhIMAQEBBC1FIVc2V1RWRyYzNT4lKzEdICtrdFk1ORcrJxwOLCYlAgUGBAECKlZkuLANDo6BahMMOZzijSMMIlgRGnp+UEIRDhksLEFMMR0ZcWxMGgQFBRJHYiK0c5qXNxcDO2NyJCEEI2qOqamdmo9GZkYKI3iBflmWlywVP2ZZVl1LaHFBJBkOFxUcKSYlJDE7RUpEFQQJBwkhjo1jEQk2lD0NIdGcvCRIX6ZMFgUGAQEBAQcHMVm0/9ZeSJydPiMSbqJ4d4eJNUdHKkBIQ09CSmBdTBYKBwMBAQMSX5RZk5SWbog0d2Z/YFl9Z0OvPw0Dy7rFgbSRaAceLwgDUFQ4ExkNAQEBAlZTHUaX/5x9KREHAwMDAyV0Voh+/7R9tHeVs7c9lEEKZ4NnfxwKRD4DKllhISkwJBAIAwIIFm6lsoecEgqSqkl+io2rOgkRcXdbVs2KqEQfDjQwGgoEAwICAQEB"
+   },
+   {
+    "lang": "ko",
+    "trans": "trans-ko.m4a",
+    "clone": "clone-trans-ko.m4a",
+    "duration": 35.56,
+    "text": "월드홀에 대한 짧은 이야기예요. 제가 샬럿 공항에 있었는데, 거기 갔더니, 괴짜답게 똑똑하게 굴어야겠다고 생각했죠. 트윗을 하나 했어요. 이제 웜홀만 생기면, 모든 탑승구가서로 옆에 있게 되겠네. 그런데 문제가 있었죠. 아무리 괴짜여도, 자기가 얼마나 괴짜라고 생각하든, 항상 자기보다 더 괴짜인 사람이 있어요. 그건 무한한 스펙트럼이에요. 그래서 저는 거기서 이 생각에 뿌듯해하고 있었죠. 그런데 댓글 중 하나가 이랬어요. “타이슨 박사님, 웜홀이 생기면우린 공항이 필요 없어요.”와, 진짜 졌다. 완전히 졌네. 완전 졌다.",
+    "sim_trans": -0.059,
+    "sim_clone": 0.654,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARn6ngmZRO0qRbzxZcoatqmcRibWsf7EuJwYau5ikbGlJcz5PVpHOeiY+XnFVLSIcDgAAAAAAAAAAAA6AhZeqRSAUSkxFb3YfBQhyZGJmPHSCbTkMHlwyMzUbFVx2XAoRClhRNTZWM4hrBh5QND9MRAgNMlNaMwIjaFR+aRIDNFsaAUQqFAQARDUMGBViIWZECwxOR2Z0ZitEKwhOMBYLCh8bOg0JFAcHCh8NBQEBAQICAQEBBgxHS1JNEj5UaTtalXs6JRIPIRkSDAMBAQEAAAAAHCwsGX2abkY9c4RVTUmBkXJPf4tyIklLOBkyPEd3TRUBAQAAAA5nZFtbGnJ5T0MME2YJFhVSRzxfQ4mKaRcITk1ESUtHWhQMR29fHRRZTiIfICsgHWJ5EwECAQAAJZWSiklCkKdxIhJiZUtIVaZbfmkhGD9AFRUhKBcBAQEBAAAAAA2F5vJJZYKAcA0VgJRWF4eYnnpkNmFdXQkDAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwgH3M4W06606xccXiGiEyt28rJVxRtfDgtysq6hUM/Ez5AlzsjNket2mksAQIBAAAGFi+Sm4cd7rxnGRSHa153WnGwlkoTDdjn2UQURo2JERbk1ZlvRyNqY21JUTIUESc7GxkQAgIBAAAAABBhiM7+q29SEg+M0JbBuaq5klYVCgGAdgMPeqWMWk4zIRoaGgoBAgEAAAAAE7nKurNL/9tIMGGsjqCOgDR6fH+DJp6KNjF1h3Yx2MKQ8MlIrLc5Ag5sbZydHBwS/+quf45nHDZbJRY3LhoIAgMDAwEAACS63sqQavzaPkW9sRRA991c2OWCkLi4xlDzu1tVpbW+iRsWlzYeEwYAAAAAAAAAER2i1oh4L6qHXNO8EhbIdkg3JhIBAQEAAAANfuP/mqHH0s/LwlnDuZWMybPNtY4qcYq90q2lNxd4bZqauKuypRApDYWzorY2IRtfUTIeBgEBAQEAABjC4cqHTg4HARkmoc7EXUD/01cenV8FN45ZDwMBAQAAXf7i+tu/qv/g8vuG/9xocfj10wQIAAAbWcCy///E3//WyVXWnhkCij0OAAAAAAAAAA==",
+    "peaks_clone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASbvMvGJsNH/DdFZygrKvs3Mh3NtHWa5FHgZKl6Kg0nRdjlFRafn/aSBBtoN1MRofDQIBAAAAAAAAEBypZZJ9RUghT0I/sJIRDC6PdEl5Puninx4qOWsnLTAaRpvqkAgjHWtaGEVxtrw8Blh1L4qmISIrNsLNGx90h4qOjQoG0awGBVI9EgMPeFcPJCFeQbk0DDddY52JjymRDhpYJCQZFBgZLwQTFgQXGhAQAwMFBwcHBgUCGitXaYBmUYiwwUNipWA+JCwoKx0VDAQEBAMDAQEEIC0dSPDOajdQo9s2Li53rmU+1b1fJlFWJiZMY6fFPg4EBQMBBDhtnH9UDZy8NyY2QnYtMi1UTDdwHK6jTSgakkt5cFRcdAQYcZxoCitvRzclMygTHlgrAwkJAgEDMaOrmTo9//8YDyJka10xQ6jlnEcUJi4lAx8SEg4DBAMDAwIBARI6r/QxZnu6gSU0nZERRP/quYxfb35kOAYJBAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwyL1kWcYL19rJoiX+Tiy6fv8rAETB8jgko5La7aDpKHkVGkiEaOT3+/0QLCAgFAQENFDpBUzpVrTw/NjWnXog0YWOTsQoYEp3Gdyg6W7NxB0rZ/8h/MCVYpNI1ORgfMCUqJxUNBAUFAwIBAR2JTcqstEcZCRp2tFp6fMCucSQvJRhzGwQbOaypLzkuHBgXEwMDBQUDAQAAH5rPzIkro4tDRoF6aqZgORp4VFVDK32OFydcVjk+nHE7ztAlyKoMBhxMSJ+VBjoq+NN1UlYvLS1DBB4VFRICCAcIBwUBAyiVr6s/ueHMDUCQbQU97KI+hJJbTrnWwiqfZDVOe9K/UipiiTYbDQICAgEBAAAAFTuM73tFS6BeJ+WMKDl7PSweDAQGBAQDAQATbuD/YjyOnLR8eDBsokdRfVvVtzUkPUWys1VXIxxoa15jfGtfGiktI1uavJ4LHDFISB0PAwUFBQMBARiTr4VlMA8JBydSWHhSCmP/2S4tQiwEMl8WDgUFBAECSdufz0wltO2DqpQqW4s0O//sUgcJBAMOK2SujVcZ1/3bODNxcAYNTBQJAQEAAAAAAA=="
+   },
+   {
+    "lang": "es",
+    "trans": "trans-es.m4a",
+    "clone": "clone-trans-es.m4a",
+    "duration": 34.76,
+    "text": "Una historia rápida sobre los agujeros de gusano. Yo estaba en el aeropuerto de Charlotte, llegué allí y pensé que me pondría muy friki. Tuité: «No veo la hora de que tengamos agujeros de gusano. Entonces todas las puertas estarán una junto a otra.» Vale, aquí está el problema. Por más friki que seas, por muy friki que creas que eres, siempre hay alguien más friki que tú. Hay un espectro infinito. Así que yo ahí, todo orgulloso de mí, y alguien en los comentarios dice: «Doctor Tyson, el día que tengamos agujeros de gusano, ya no necesitaremos aeropuertos.» ¡Guau! Más friki que yo, totalmente más friki que yo.",
+    "sim_trans": 0.05,
+    "sim_clone": 0.592,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABskRlydinlGcFQrm3yHoYGv/95ulf/tlARAS0GarZRBOp6eTou7pFFuhjuMnkE1Nx4eJY6TT1dMHoVxPik6KzCMs5+BKSALAAAAAAFIv7jEuzlJu//odv/MX41dx8GxlXAOB0PLzFEOjGKOiztOqcNnPS6ZopFTAwgABgtI/v8O8v///8kVJkReRTMHJS8VCr25KSA6YKaBE3onWVwIVVwoT2CClKlsH0hPWk0JJFWNXRIjIAsBAAAAAAAAACw/Vh0gep+3rR4EBQsbnb+sD7ayo5e44rKEanivfVhZG2pHLlE7GJXx4DtOKzGbhhoxMxg2cFplQxpeQhUtNTM3k52USUcrAwEBJFY8Mx09eW1VO09yQigojYp2gRwxfmkJBVBwejRIZyckHh1LjneAUyMCKTxHaaMaDCY3MRFcdIGHkX8HS0VCEAAAAQECT5Srp0wnEQcWlpADDiI/aDwsHIV8PQVIVVEtaFYqISEIAQAAAAAAAAAAAGZ1eUYgfYBwMxsSXUccIC8kMV8rQURWc2xpOCcGAVVhOxg3PDMTETtZQyBFQDhXCEZsfI2BHxpCYHJ+eGJNGyEDAh07PlNfLxRrYp6QaHCNaxQrRSsYcnBIHAlJRiQHMiQ6TCULNCcYAQAAAABQ7coyOUEvTUEzFjHjkiMEVnNVNR4KICwnKCoPGCINAQAAABFqRCcuPz8WZGowFIWgzcOJRDU3JhQCAQAAAACHytCMnpyCRxQ6NRViZiYfREtHRRkvNzgTAQAAARggf5ePNydZQ0UdWVAZD1U0NC0Leok/MTAZDTo2KB0vLhsBAAAAAAQPdIMQA12op0ABnqKSVRUfT0YOBQAAAAAAJEQ1IAo2NnGnMzc9BzQtDEBlXho9DTJjMSoiCyRdNz4kDjsnFx0UFYlpQCw2KgEBAQMWYmsXJysvPRgjLBQaJTNVTUIzITMPVIJZQkANGmOBXRwGHREMDwsCAAAAAAAAAAADIvj/y4hADgEAAAAEEsfUQh0XXlNZGDg3EE5dGmBznp8oAQALZXAJrsezMhFARBYQUEZSbzoSDFo8DSc0D0xEDichCgAAAAAAAAA=",
+    "peaks_clone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAydBWYl+mGdQd0uLtIqUd1Cl78UYlJRwRAtpmySqakFDNpWnRXvObUpxIjulqE88OhkrguG+fXE0I7XfFh8qLjqCbZtNHxENAgEBAQ9N/c680j8ay/9yU8asjpZv9dLLsG4RGZPClVFKslmOgU5Shbk/My20s8k1CwwECyVl7b80///iycEWSH6GdTwJMEcUbOexNBs6r/gnXsBHdz0sSkkza2LCqYk+N256dlcRUq+7Jy0ZHgcBAQABAAAADTRZZxaDyrPWnxMKBxxTtuaSY8ibfWfjqXVwZHa/epSqL68SWHA3LHaTTFprMFrfdS1CJBxzxXhxICR4gCg1Ojw+mp+PQCkYAgQEOnxwZy5ornFhO5j6TRp10H9/hB5+vCcKFG6LlyabZSMqQxGF7W1sKBUGSUxeZ4MXGz5kSxRKi3t/b2cVGysbCQEBBgYHPld0gDIvEQg2fzwFMTxj2zJEgrF2Vhcwf0NAajUWGg0EAgABAAAAAAAAAbOnl1tFsHQ5USIsyY8XKHoYdtVCXqfY1f+CNT0MDX1lTjWKhVcfHkynJzuOFn+wCX3ZutFeYAqHuM3e/5tTMj8IBTJDUKOzQR5U/uKviLH/TSuGlz03f24uKw18zB8YRQ1iiQkwUlQgAwECAQJbnskoRW036F5PL+//uicTQ4VZQjYWSV9ZbWwRExUHAgEBAT5eKD89ckVG8IolSbR8uv+MZopbShYHBQEBAQOQg4iUp5pDQxhDR0OXlC4vfVhvZEdnYEALBQIBDSWykpCCYa/vbrlDe1suIHBEVR4nq7dub2YfHW9oJjFLfhoDBAEBAQhBv1wWB4i+gCIWgXavmz8vNEENBgEBAQEBVoRBLQ6WlMXCFpWzE35KN6KVPVNbMmCWJUgqD4G8VHA3MH4nIEAlVp+aNTxHGwgGCBCwuJxFUF2Fmis4SzcpMFKqX2tfREgicXhrQ04HSYmjOBUPEAoSGRYCAAAAAAACAgIIRrT/d1EiCgMDAwMKLqmBPEQrXsuWQIaOG5SbJ3iMlocqCwZXhYcKrNvNTUKHgBdQnjByaBwnE1KGJT02LHpFExgQBwEAAAAAAAA="
+   }
+  ],
+  "clips_of_person": 2
+ },
+ {
+  "id": "robert-downey-jr-clip1",
+  "person": "Robert Downey Jr",
+  "clip": 1,
+  "folder": "robert-downey-jr/clip1",
+  "spoken": "English",
+  "source": "https://youtube.com/shorts/J3JctiZNtO8",
+  "original": "original-en.mp4",
+  "poster": "poster.jpg",
+  "duration": 21.2,
+  "peaks": "AF/6+LY3IDJRQPuepx4f9ngJHfq6nPz65B4rfHi2cWGhn1VPN2c3LEWQmX9FBAa0uxH9wY8WJPIpTEM5/9fWzhAOxfbPyJMNCwYGKajlV1bu49/Ujg8OCQgxndTkzbKhkXhhMBocBwUDAgIBAQAAAAAAAAAAfcndqf7AjbySJyiotJ6arbKztK6aeJhtZF1CLG+Hhmx6al+ArXdSS2KAeXkjEJKVjGWAnJ6hVUBhbGVjyPr/vyUQVMzUcz0zWqa8pUZBg3J6iShNWbe2sJEsCQYGAqL9y1RsQQv//v70ThMMCQgFBQb1piSKJgT/pF2ne//XeRxi7vzkqIro//vozn1xFwkLCAUGBwUDAQEBAQ89GyKZqPv2xf3++vqbOIWWFDleyszi98yonVNzjl6lrfEjCvv9kUcqhdGdnVdDbkdLDRhZhrWPsPrnJReuqzcbcUIGl3gVOpleOkZpRyf9tz8cMp+oNG1ZLNjDpJh2TyMGBgGfucFLC3cr/rCebHz8woooXW1Jc7EqBxJ9rI97VTBSIwcDAlKLjIVwVxEGdZUWDD9zfXqI0v73Fmy6ta+LkE4QDRNQeF9GsNOIFRsZrLmCc35qVDxITlZKMpiDYyUZLYbgno8YFTlFVUlgGQcONnBaaopzMht2m3kxDA8JJB0DFjcs6nhGTShTeohbBwgqf5d9T0xJSnR+iDkeBgQBAA==",
+  "tracks": [
+   {
+    "lang": "hi",
+    "trans": "trans-hi.m4a",
+    "clone": "clone-trans-hi.m4a",
+    "duration": 29.06,
+    "text": "मैं इसके बारे में हाल में सोच रहा हूँ।अगर मैं उस सत्रह साल के लड़के से बात कर पाता, जो रोचेस्टर में क्षेत्रीय रंगमंच कर रहा था, तो मैं कहता, सुनो, सब काफ़ी अच्छा जाएगा। बहुत उतार-चढ़ाव होंगे। मैं तुम्हें ज़्यादा ब्योरे नहीं दूँगा, क्योंकि तुम बहुत डर जाओगे। लेकिन आखिर में अच्छा नतीजा निकलता है, और अभी जैसा है, उससे कभी बेहतर नहीं होगा। इसलिए जहाँ हो, उसकी कद्र करो।",
+    "sim_trans": 0.008,
+    "sim_clone": 0.682,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQm0Agf//8j2t32Q2RQR1z/8+L/////K1hWeNlVspMtb//4Fjb4pjKC2Bb3lEOo3SLl+jYhUUFgMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACJsCm/2MF3ObmOVh1eZT88NieQcQMDc7dmhoBOUz+svqs/IypdWj6TnHxIGlphSjxcKQtibZSBCAgVSRwMATxEQAMkHw0AAAMEAA9nYzw3QVdKBTaci09lLGRjN09gIyE9Xy9jXAkNITNSX1lINhoYGUc3GSYDN2tKYFVCQiYFFzIrBgADAgEDUUIzWisCQGQoGgJ6cXM7BgAAAAABFh0yPkA3MA8HAAAnMmFDEQoDATSarZUcDRsqf14HWBxeZCBMS0kyCBoYAwEMCE9hKHVpOQoFHykHaoiIgDEWYXQwIpaOPAkNDQ0PEQcCAAEBAQ4xQjwINSQjIyQjKSpEmpp7MJaFFho9SEc/MxcXGxAfCR0WCQkYIQ0EAwEaMA4eLg02LRsSP1IwVDQKAlZeIxcRUEUdDAQNDgQBAQUkURsjQBkMAQJsc24pJFVsIxlAPRcDGEwdBQ0zPEN0TCcmDQslGC9EPxsZDR4UChM3JxAMCwIFBAMUSUwYAz1EFmBZEQUofXwvKqKiR2thAgA7EQYFAwAOGTQ9NwAANl8+BgUqfE0RIEE2KXsqGQNcWxcTHSEQHx8MEAoMEBIAAwIBAgMBADsyPDwAAAAjQyE5UkcNOTY0KAMAAAAAAAAAAAAAAEyGZCVEQzgNBwUBAAAAAAAAAAAAAAAAATgeXBdAPQcCMHZJFj1EKBcpKwwEAQAAAAAA",
+    "peaks_clone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATFwEoP//Xhv623t3lwj//5hPS//MqIbKgabDhE8wY9fnxVeNoZFhWlegqpQrOWCOK2zmjzIoJwoCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATJtEjn/4GIruGIWziColh0V2TSXQww9v9H6rprX27Gqp5YOFymXFKTsVZUT66NW0uRMSN5ra2PDCoodB8TDFNDKQUhGhMCAQQGBxzIs0zNsIJUGHHNpnx0OLV8f49bHkVuh2CglRIYMmuOklpkLzk4QUs+LmopZ3dSYFsnWh4WFjYcBgQFBAEYo4OehTFpo5ZGNw2EeXs1DwQBAAAFKVNrpGlhQTMFAgFAe5ZYMwsHAlO4v8QfEFiy138PhUvudDilllBXHh4nBwMYGoTGQf+zMhkRXV8PkZaxZylYx4w0OL6JMxMcMScZIREIAQICAS6drZEmX3eDfo9OPk6Ti4NWbcaJKUNxZ1xleiQdKypUGD4bKxYoIhUEBQ0xgROOlBegkmVCpYdDgioNBsmEKxo4YUotExEjIwUCAwh3nzM8q4oTBzlpvuYqK+HeVYCVVRgKNDsxFUichnN0U002GSdALTx8LSIbITIVCig9QR0WEgQKCgUyoHsfDGKLUdm1ICBp0KNkTJGObpmnEghHDwsIAwE4h1Z8WRRNc/xODQlI1EYmdr9uUMs0FhB8UzMSMD4ZOS4gJQsPFwsBBwMCBgQBFYZxlFsEDll0S0iu2G8hUXFENgIAAAAAAAAAAAAAAJitXDeymJgZCwYCAAAAAAAAAAAAAAAAD1RVchCtoRIEmsxHLDNeJhxVJAwFAAAAAAAA"
+   },
+   {
+    "lang": "ta",
+    "trans": "trans-ta.m4a",
+    "clone": "clone-trans-ta.m4a",
+    "duration": 28.16,
+    "text": "நான் இதைப் பற்றி சமீபத்தில் நினைத்துக்கொண்டிருக்கிறேன். நான் முடிந்திருந்தால் அந்த 17 வயது பையனிடம், மண்டல நாடகத்தில் ராச்செஸ்டரில் வேலை செய்யும் அவனிடம் பேச முடிந்திருந்தால், நான் சொல்கிறேன்: யார் தெரியுமா? அது நன்றாக போகும். நிறைய உயரமுட்சியுகள் வரும். என் சொல்ல என்னவென்று கூற மாட்டேன், ஏன்னா நீங்க ரொம்ப பயப்படுவீங்கள், ஆனா அது நல்ல நிலைக்கு போய்விடும், இப்போதே இருக்குறதை விட அது இன்னும் நன்றாக மாறாது. அப்படின்னா, நீங்க இப்போதே இருக்குறதையே மதிப்பார்.",
+    "sim_trans": 0.082,
+    "sim_clone": 0.732,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIj//////7yw4rb4/uouEgvi/y0MPYyxw6bzusTmjZWalpHJ4UEJIcmWgICXa87HVwrDzRhOxJVsiKJ2hBMGR6B4h00uGAYAAAAAMUekzODw/4N5R05QZH1/f2NWo+mwn29jv8HPwnxccaKIXdCsGAfb20GDXpiWj2qCcZyTl4Rulp4KnqNrNHJeXXtmpUtLLQUJA5OrUox4/8+euk+I4NrSkrkoqDAGBGc2J0Gd0sUtCVd3jW91DU90R1A3LhBklI55XGJMm5Q/MCE2HzlONSc0NzMIU1UUBCVLYVBhhEgcJi4pJxwLNh4fEwpPmKexLwgDAgIAAAAAA52vqZ9TJlo7fX80DUZRPThFMRUNAgIICobMwuDRLgkIf4NIOUM6K2xjJAQBAAAAA5CRCycZFFxKFw9Qd6KNX2ZmB0JARCEZIAUCAAAABAQnQl50e0pxakkuIzRue2lDHiMOFDY0SUUUQEIVLz0uHRIEAAAAAAAAAQ9QrI8kSVxLYj8yc2E2JDs6Gj9lIIBWGBIyNAIMGyRSSiRbWwkDIDouDQQAAAEABxM0PSgTb5SQECgaDT0+MTMRDldHJWZbQi8LCikVFQoPBQ1ASBwHAAADhtHz2bu+1MFILyUPP4IaI0NUFSsQKC0CDR4CDzZEJg4XE0NIDgQBAwwqKgUAAE9danEoeYV/UDpCND0DGmRhbylEJxQlMkBzfV8VFg4TEwwPOC8PEDk6EwoyXWtXGyEKMUZSOUZIBw8MAgAAAC0lAAIzHicbVXF7KQkBAAAABSAfERssIw4cAgAILUxEJElDLSQwKB8CF0hBPSAtGyc1LgkfPCMXBQFLPzUcEQIAAAAAAAA=",
+    "peaks_clone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGfT/////5mYmmH/zXwyEiv/0T0MU1z/2ZCthnXja5fL0mr07isNK6iWiGpZaqixMAqobgxksIV0aHRCSRdrcUdTOSgoDwUBAAAAV26PqZCzwcu5VWFgY3yv1b2iwOiQhZt/kpSBb4t1PUZwcbN8GyyeqkxkmIeLanaQeJd1cIBVd0AHcpM9ZXxfWnGcg3dlFgkQElVegpNs7rGMn2FwaX5tpLs4gRIGH49FKGt4kesmDlTb4Hd4L3uiW20+OBZ5fraMo3dYamKEPF1lTj1jOC8yPTYwaTwkCnRwcH5WNmNELzdKSjUgPC4vGiBneY+JMwkHBgIAAAAEFztRfqljMmF4toFZI36ib29VRkQfCQgUSaeGn/H2IhAkv5BjX19HXlluIQoDAAAABj91GjYxOkM2Ux9IlYOASX1oD3p0Yiw1Jg0FAQAAEBBVd5TKioGcgnI8RXCyuHFQUjAgJGuTk2ktbDcfW0wpKhIFAQAAAAAACh1G/21fYF5Z2ltpo5U2RVxBV2uAY2FLLR9fVQYyUWBnM1lCLxEEMGIxEQYDAgEBFzFDc1A5U22GPiomHF1ZQzVETHlCZGFFQDIUFEcgHh4aFxhcuCEPAgIvbImdR5ysyp0pTyYgVmQtOoiKTiciVSIFOC8ELWROMylIFXljKAcDBThlPQ4DA/Pz8aM4uqiveDRPb3YNOOCBYVx8VChwKpahslIdJBQjHyEqOi8qME8xPkFMYYZPICYmRUA0JD00CxYLAgAABCYOAhGXUlNJZZd/NQcEAgABFx4vMm2DMygpBAIgxdOPPJKGSzs+ISIGGHByPzQ9IURFHxEhKRAUBgU+RTEaEAIAAAAAAAA="
+   },
+   {
+    "lang": "ko",
+    "trans": "trans-ko.m4a",
+    "clone": "clone-trans-ko.m4a",
+    "duration": 28.68,
+    "text": "저는 요즘 이걸 생각해 봤어요. 내가 로체스터에서 지역 극장 연극을 하던 열일곱 살 자기에게 말을 할 수 있다면이렇게 말하겠어요. 자, 알겠어? 꽤 잘될 거야. 오르막과 내리막이 정말 많을 거야. 구체적인 건 말 안 할게. 너무 무서워할 테니까. 하지만 결국 좋은 곳으로 끝나고, 지금보다 나아질 일은 없을 거야. 그러니 지금 있는 이 순간을 그냥 감사하게 받아들여.",
+    "sim_trans": -0.05,
+    "sim_clone": 0.718,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADTl4ujw97R9wtu6vbKy0rGxvq1co5FA4NHv2VY6btCu4Lc+u/DW20U5OZucd20nBwIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAr//8zl//+WXIcxSTGfjy4NFaTSuKIdnME6FUA+TujVFwItRBYBWf/CU1NwakQ6S0RgmVVIaTCfilNKLFVuTFpYfT9gaB0XbdiqaR8oQDoNIEpTJ1t+ZLS7wIdFTWeCbRYTNzMXBFJYLm+JgzglAgEAAAAAABNHZvnwFSqAis3zwJo1PSo6LDAqIRoMAAAAPCuEoW5OCQEAAAA1qKNZa7paSTHJpkkKAgAAAAABdJmEdkoomV4nN31bJypKQkM9BAAAAAAAAFaIt8/Hcv//TwTW+ZxAaktPWUqgjCR3aSsWLis1kqdzQLibSSgrCjFJT09BCQEEBgEAAAAPKXMtU4exnrNfa0dFvbJBN8i3hGlWNU1OGwIqMCsFAQEBAAAAInZzdIm1WDQwNyrSyox+cHokDBMfGA0JHWVCBgEAAAAAAAAbTl02Wfj/tWQtVl5JO2RbFykzR19haIqMSUdNJyYuQCEiUUA7clsPR1ElAwEAAAAACkxPbV9rlZxCUTfv8jjX3rWkMhcmJCg1SVI9SDkFGBpFMwUtQkI3CQABAQEAAAAZT1V4VE5NUBoxUDQ2FUJANjI7Ozc0LSQnHB8cJyNRTy5HNxQBGBgcNWBgGhYjIk0eICEbQWBgHDIzCyU2NzI/Dx0IDgwBAAAAAAAA",
+    "peaks_clone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGji0OngtLFrVJjhz2J78Jizo01BhnI8uMK1YmtyQ9yc/4A50PjQm0R1fG5UYWELCAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAfH/6n//8Gddbg1kqLRVkAMKqPAk2U+nKUgL15kZbXVJhozSxEryuh8flFNRF5feW6NjUI8bUGYWmpMNGprSF+DrVmXbDJ0cbmYS0UmQjAeSV1hJ6a0TpCUi1iEakB6OSYkXEceHIdXTmd6dVEeBgQBAAAAACJ2eP/DEECimn6pXXgvZytQW0RNNR4JAwEBQjJhj0cuBgQBAAQnTmxFp/Rke2LUuFMLBwMAAAAb/+fNWmUpk1hAQK5cLIReTUcsCQQAAAAAAGeR5tPwlrDPIwzfy3RFXoVIX2ZtSDR3O0E/SDNOcl9YTVg9Pi40CDFKUE01CgYIBwMAAAYkhW+Gev//muxOfHdldXZ1Qa54SkxeNDU3GXIxOxsEBAMBAAABRWub1N3QVSgqPFTt8phoXUYoDx8yHRYIODAqBwMCAAAAAAEkUW5Oi6WvclJIT2ZOPYBLCDlSh3xzhK2hP2tBM0lKVhUvXVdIYUYpe5wXBgYDAAAAIWZlnUu0t4JqfW2nlmm+anNkNCZGRjtPVHh7RmgNP0NlbQ07UlNTCQQDAwIAAAAbd2p7dJWPeR5NcU87NYZaaV1aZkdHKTQ7SEtDUkNPNllQQBoHLStMUVI/PCs+Ik5AQjI9ZYGEHDxGGCcmKmpaEBwTFAcBAAAAAAAA"
+   },
+   {
+    "lang": "es",
+    "trans": "trans-es.m4a",
+    "clone": "clone-trans-es.m4a",
+    "duration": 26.56,
+    "text": "He estado pensando en esto últimamente. Si pudiera hablarlea ese joven de 17 años que hacía teatro regional en Rochester, le diría: «¿Adivina qué? Te va a ir bastante bien. Habrá muchos altibajos. No te voy a contar los detalles porque te daría demasiado miedo, pero al final termina en un buen lugar, y nunca volverá a ser mejor que ahora. Así que simplemente aprecia dónde estás».",
+    "sim_trans": 0.061,
+    "sim_clone": 0.684,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyNDTsSYDZX1eV1heBiD///85XUgaDpGVPkNcVZn//k9OTWBjSAUtgHFyg49TfW8rIGlXWF8eIUNMnZhoiE89Ng46NxECAwEwVklBCyc0JzBldcD5vSpD+v/aPDhoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANrTFPkhrQDVqhXeEf2BcemZBUFQ9JiwwLDVgf2ANV4hmqbGqOkNHLjEFQ2RMKSwwU25QB0Fji4QRJ0xaVVJWPwoLW1MqvbJVOygnjKlzCDV8QysCn6pPMgQEAit+hSNPU0ZmgZrkrAoFBAEAAAKhoGFXSi1ZbWHIshIYl97QPgkDAA1vhRieyIx4bGtLqp4SGgt1p5NKEpiSNkp4aVghFwgAAAAAAAAAAAAAAAAAAAAAAAAAANLTHl+fw1JFeIxaI25nJs7OfAo9S2fJpB4YITUPIxIBAQAAAAdw1r4buIGTrZubqhy3sncnwbVjX5UjXI9AGP//yiZZSB8DC19DB2RjEmReU4FSVmmWhWFbM30fKTZ0djpaO0FVeXlXlpojAgIBL41vq8JzKQUoTDOKAOK/RhkVl0g+S1ZKAAAAAAAAAAAAP2xkNjYvLR9bV0A0Ozc8JWrDlj4NAQACAAAAJU9SR2VsAAAAAHJ1SCGMwkaMjTooAEGDbfj91R0glotRAABHXGwTE4mNGhWSygEAAKqdippxUQ4AAwCJeEE8XiIagm1ONZOIXhV3jo6xtX1SYLP6GAiNg4VFMYWWnHmKe1eIZ0MNe8CuHRgTAgAAAAAAAA==",
+    "peaks_clone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAduf23i8MjceMkKiNC1f/4NZf4n0nHfakiYGLb7uniIB1dG2LYg1JwaWinYppbpwgRrd/w5AyNWVrWT1fSURKHzVdQw4GBg5PX1BKGjBHKWbOd//6g1GGochCWFJmAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAd//2k5GrOUbw/4yamJBkkmhEaGRdbSxJZGaermAJd4yPlWNpZXBSalwGbKQ5dl9YrZovCV56nnoXTm6bQl92OxciVENNYGJgUk8zer1/IVyoZVEi3etZGgoKCk+hmTtnX2+L/7G/lBUKBwMBADpxa0tvXEKcsX2YjhFKx/izKhMJBh2arIWwtqypzH5Hd5IzXRNfn4FcEp6PRGNuQEY2JgYCAQAAAAAAAAAAAAAAAAAAAAAAAZGcKZLNoViFq6lsSZBRWLmrZiNjcXXIiSEYPC1UVRIEBAIAACSwuKNC8Wua0KPlrBWNd4cussVZg6U8b58mONC3mkN5cEMHPsAfD4amFZOxc4lMYse7xGlmUTxMX1ahj1JWVXRrZJCHrqcZCAkErLKbrJFSJxJMYH9os8V/aBd0w11leG4WAAAAAAAAAAAfaH1uRltLPSp1TBg7V0FGJo+sWCMTBQMIAQAAT2ZbfIiIAgAAAMOniEn//1OOgDosBoOqfqSUX1JVsnctAgFobFAZIbMrH1SHmQQCgYuDdKNeKw0IBStYP25tgStLjWqJaZSkeCZcjX2Fc4dHtrfBHSBLu3FrapW5h15hW15RMnsQXJtEMEYxBQMEAQAAAA=="
+   }
+  ],
+  "clips_of_person": 1
+ },
+ {
+  "id": "tom-holland-clip1",
+  "person": "Tom Holland",
+  "clip": 1,
+  "folder": "tom-holland/clip1",
+  "spoken": "English",
+  "source": "https://youtube.com/shorts/lCktySDZDR8",
+  "original": "original-en.mp4",
+  "poster": "poster.jpg",
+  "duration": 22.57,
+  "peaks": "FhgYdfHr1Xnw9Lfm6OrhjO+4p6rw59ThUSarp56X6t3d1Znf7JWKXDIYLoLp8OTsu6uuqMd25/TN2NGncOXbVPKgj6NXUdDzy9/8wbWZucJ61+PPZIVDT/iGbVmzzeXjSxAPDbyimvT26ZER4ert0FZhksTwo77B2dVbMqqcbjJLnt351d3Lbi8cGRMTEhAPDQwMCgky/9y/deuymz6BrJGl0Kr5gioO/vlDHSUwVlxgV1X87uexcAgFR3GVPzFWa3SSgoFMqqSV9dbBIhAlWWmKg31skfHmpm4wEhYUEhMTERMSEBAkLScgHB89/erQZzai/O3RvbAYT7+sazheood7P73s8m8JCQcICAcGJiYjJETZ5HDs1ZTa8pA2OL7///nWShiqMElFJHqvoY2O36yzo2afrdCtNZvJcp+Uvq3v8skbHiE29F//wopbJv/dyOLAg2ZJJ3Vjq9fTh2dYLR8ZFxQUEREPGBYWFBIRERFfzsuTdsppm9Wrl8rI08WeX/Pk7uDijpqssYWLyeOye7vT4ObD1PzmTA6BtJmtnTuG093b69TA0eSUK3KPyOK5he3BxOvEccrw6e3u9ebfW6YnJSEiFhNUzPrUo2E7Wa+6385kJ8Px7ubft7LC9PTbyJtOKiUbEhAPGiUgIht9+cXh4urXs3UXCgn/9JbXeGZ3TW/C0pp15pOPFzTy3Gykl4nT4dLT+fXd4aP07Ip+Z0EZ1P3os0pNWU5GVHxpOR8XFxUU",
+  "tracks": [
+   {
+    "lang": "hi",
+    "trans": "trans-hi.m4a",
+    "clone": "clone-trans-hi.m4a",
+    "duration": 26.02,
+    "text": "क्या आप मानते हैं कि इच्छापूर्ति होती है? हालाँकि उस इंटरव्यू में मैंने कहा था कि मैं भविष्य में स्पाइडर-मैन बनना चाहता हूँ, मैंने बस यूँ ही बैठकर आराम नहीं किया और फिर वो हो गया, मतलब इच्छापूर्ति है, लेकिन उसके लिए मेहनत भी लगती है, तो यह सही संतुलन है— क्या इसे ब्रह्मांड करवा रहा है, या यह कुछ ऐसा है जो आप खुद करवा रहे हैं? और मैं सच कहूँ तो मुझे लगता है, यह शायद दोनों का थोड़ा-सा मिश्रण है।",
+    "sim_trans": 0.141,
+    "sim_clone": 0.64,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAArfH26d3m0TKVz9fiNxM5PJipstXARh08f2xSSJXg43YeM4ScdwgDe1nn+0oDBZypxMRCB7OWLH3PqCcvXlg2C6GVbXC+rm0RAAEDFEmgw5c+QcXAhSoxZl9iUD2NXlYbq4ImUXpvYaCeXpZuanIQSOB5Y5yADC9mAAAAAAAAAAAAAQxbN5KLNDNbWltKTUFXTV9UYFcE3/Sea1JtLJKlcDgyhUcnfYY/FE09JAh/hSsvNCkIAgICAhqbnHuSF9arVykYLkE3IShHGouVgW4iJ6u+///RtP7/pCYiJh0fOR0VL5CofhCKoxYDGU1kSB9cbxkdQjIPVV9yKwEDBCVhFC+CfU5MAyIvsbcHJlNbIQM/SzoQZ715RAcBAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEVyhRSbWUU4cVVrcGZtZjs1NTo+WXwrGnZ+S3MXDAA5PSNOQAYCBwUDAABqgGt8VoZUZDo3WlA8V1o5NSlOO2tGNCczUTslAAQBFXWj//BfR0ZRHE91diAXImWZzZQyCjKkSDOfysupilO6pClUYDsAAQEAAAAAAAAAAAAAAA0URcH//2lRYE8LezwjIK+6RyxN7ttieGwcW4mGdQUCEDNdLQ1OXTVRhH5zWBMcGRMbGwUAAAAJm45AdnEyLo2lJzIIcXgbQ08ISy8oQiJUVTxQEgIutahCb1wrAAIBAAAAK0N0QE4+5v+FVzYGA0A+MCU0ORHJzw0REDpDfUISc30oPSsvGmBSKBsdEQMAAAAAAAA=",
+    "peaks_clone": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACkoT/xJ6VnS6yvNf1TSR+qbjhxsV1bSCPxMF5eqLT3UdRY77/Pg0X/efsxzEPIKCwn3VRNP//QIXSvE1VgngnQub4p7K8mlQQDAsNPG+6mYpkRZCbW25olZmUrJCbhoprmGxfl52FnrCMiZR3gYAYZMBjfbdONV1dAQAAAAAAAAAAPyKEgrqNgnp2Q4STubJgdp6atcAKp7mpbI6gjsLe3pFno25rjaVOYo1RPw5ZaFJrS1ILDQoJBEeLob7ISv+rp0pIfrypYFKCPqh64DVnRPLInamrVdysc2lfYktphC2PdYNlXgyhpSUlOpqxemPCpj5BgWonaVRdHgYNDFeUGmb+VJJGCP+zt4gMWsSzOhjc14BAjZSCRBEICQQBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGi0nlzLgZOKzC63nLamiHtteoym261XOte6tIAQIwV2iVtOLw4IEhEHAQSbpKvu7bb/jXeKo9HcpKZ6b0RnmaGYiXFPY2oaCA4EIJqVl3266nXKQ5qTbjdbgcScwmY7D4XlXYKrz4CefGydpGWYiSAJCAQBAAAAAAAAAAAAAD4rfdrEg6Hk4k0whyqCNZhxmMGH7t6JrZRglpvoMBELSG60QhpfaWpfbWFsZTs+KikrHQQDBAIlnlmk0Kvdub2+JqtUvp9IhIY0qHN0VqOBiot/GgZh22F7cGw4CQkHAgEDY73CoeTzsY52mSYbIGV7SYGbaiOzoRlCNoReqqSak41uan+CM2lHTzEjHwkBAQAAAAA="
+   },
+   {
+    "lang": "ta",
+    "trans": "trans-ta.m4a",
+    "clone": "clone-trans-ta.m4a",
+    "duration": 29.82,
+    "text": "நீங்கள் சித்திக்கலுக்கு நம்புகிறீர்களா? அந்த நேர்காணலிலும், நான் எதிர்காலத்தில் ஸ்பைடர்மேன் ஆகவேண்டும் என்று நான் சொன்னாலும், நான் கிடந்துவிட்டு சோம்பேறி உட்கார்ந்து அது நடந்துவிடவில்லை, அப்படிப் பண்ணும்போது, சித்திக்கும் இருக்குமே, ஆனா அதுக்கு உழைப்பு கூட தேவைபோனதுனால, அது உலகம்தானா நடப்புது, இல்லை அதை நீங்கள்தானா கொண்டு வருதுனா, என்ற அந்த மென்மையான சமநிலையைப் பற்றிதானே, நானும் உண்மையிலேயே, அது இரண்டுக்கும் ஒரு சிறு கலவையே என்று நினைக்கிறேன்.",
+    "sim_trans": 0.18,
+    "sim_clone": 0.627,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABJbnSytqA4NH3ovX9hWpN5jXRmEQQWfosVBhm//z5fSggEHWyELzBDxHw6RDt8TKyci7ORcDjw1P//+ZJMCQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAv+qRUtJP9b/KDOTtMWGPQdX1NGrbGiWNoZtH1U6GREDAAAAAAAAABBC/9O9HwsCTFplJmtoJwlGw+LLZWItCQsvLihmbVwGAP//lXs0clxEH5mts2XYvoQPfUqKroEfElRBRZ5rGkptIKCVVBhOXzwyII+dkSc9PA8FAAAAAAAAAAF4ws2tIgobXrF5oZUtJ4F/U2sGAAhQNmdpSzdHSjoTKktNPDQkHB4XAQUpv8HBkTUUHT40BwQAAJdoETgpEDOrnW7CGxY6DDozZUsiIA4NLx4HAgAAAAAADVw3AQA6PS0gBjNgWgsnDgsmKhkECwgCAAAABSEqLEM3AgAHX1ADDEBSIlJPXg4ANEAUaWw3CgIAAAAAAAAJvNnMa4OYqqUtDi8BCxUcFBMmbpY3AwAtIw8ZJTVKUw4MOzQvER0WCQIAAAAABT1QfF9wcxdzO3Z7dz6MeVIhAU2DYAYcHAcIFSkia29KihsRJId8gxMANnaBNGVjK2UGABwsFTUnCwEAAAABEyERFSo0L1BeLx0gCwgSITUqCkNCHxKEjHobbGkMDh05DR4kKEwuFxAcD0BZKQYAAAAAAAMzQRASOGlcKAoZLQgNLSQQEUZDPHZtPygeVURbFTsgLBc0JysZACQoHB8bEz9RQQsrNx8LAAAAAAAAAAAXeH9vXCQhERITERMYRE0uGCopFz09LRMCCzU9ChUcCBwjPTMZFToOEiEeJzEoL1VqZDAlKgUUb3c+TyAvLkE6PUIiEBgUEQ8MFBIHDyYmIxkMBAAAAAAAAA==",
+    "peaks_clone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWTwPP7/8WTmL6hvIR/oP+xrMOKLQtr/8kkD49+l5amNw50WrfLhZqEopyVhG7UT+ze//+zfX//oZyVrHVMEwcDAgEAAAAAAAAAAAAAAAAAAAAAAAAAEJp/gqKYW/+hmpZ6yvGLZw2nyu6+ZrrCaMCxYppmcjIQBQMCAQAAAC2KjJecdA8HV5aNkNRnNxVxiYCNZ4o2JDCDZ3C8y4UNGdTA0f9t2UxtftPRtn2qxnAxs0i0iLKHU5VtfpySM2aeh3hmSDGDcFN7hq2Vy0pre2wRBAMCAQAAAAZec52SSRmhud5nqLFgV6NQo9USByq3xJh7s395dVFGZo2Ra314R1IrHAWHen6cTG1xPHBcHA8EBvKXNWxqWXKZdGzSgl41L2pEq49ETB8zPicWEAMBAQAAOVoZBwR7WG5UDWJzREhMVT5ISkQPFRcNAQEBMoGMrY5YBgZku3cNK5R7aa9bfjAbZuCAY2V2MgUCAQAAAAA2jXV1d4uTeHcuMTMEPkVuS0RtgmYkDA2aMUNkd3R+jxxDd1JYPTUlDgoCAQEBE3qmqGa/xWOWfpJyjVCgc1A5CGCFXjVjXCk3XGyxwrGHklliX5ONaT8tiKnNeVZHlZwSB0tdT5VQIAUDAgEedX1xdJV1dlNXNDI6RDdFaJReWn6RdEyOjYZce3kONVxsUEE6aFwwO0tHaZNyOwsEAgEBASVfa3JJMYBlOys3Ly1QOEtKSX6IllxqX2uJnUBzWVBWY05YPikaCzAlOjBgO0JJSmRJhEQYBAEBAQAAAAE6aGxibmxCODMyOHR0WptYSoV2SbFZYCAILWFUI105KWE7VYd2SFEeM2tuXU1Gdo2FiGREWAlSrlRMUE5kfF10kEQ8ORsbJR8sNi8cUDQlJx4rBgIBAAAAAA=="
+   },
+   {
+    "lang": "ko",
+    "trans": "trans-ko.m4a",
+    "clone": "clone-trans-ko.m4a",
+    "duration": 27.28,
+    "text": "여러분은 기적을 믿나요? 비록 그 인터뷰에서제가 언젠가 스파이더맨이 되고 싶다고 했지만, 그냥 가만히 앉아서 태만히 지내다 이런 일이 저절로 일어난 건 아니에요. 이를 현실로 만드는 과정도 있고, 거기엔 노력도 들어가죠. 그래서 중요한 건 균형이에요. 우주가 저절로 만들어가는 건지, 아니면 여러분이 직접 만들어 가는 건지요. 저는 솔직히 둘 다 조금씩이라고 생각해요.",
+    "sim_trans": 0.085,
+    "sim_clone": 0.671,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZzv+vPwOpGJeJuWaU44ECAiX0BWxMAqgndDSFVRTWSem4+GdTMbAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANEHKeqY4WAigWe3N0Y2x6jF9rkmRhjqDQmjHL3VkoHoB6HuDcxFFSTmZoPp+Simz//0M9KAUdm59sV6WrfoV8cnNdH1RYEVlGKQQAXKR1IW8+JykCIyM1pbjEVCMDAwEAAAAmcpee9fuTXDk5j2bLzalnYtTcvFhlNMO8Kp6kHhYWX2Kurmx7eTgrUFZgU0Iw09hxN1lhgnZkZGNigGguNBdqRIOec0d+d1RRq6ldv7RiNa2PlHAlSlRgX1BIYI+ymXEdAAABAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAUpPB0f7bdzd3jWtJQ3hurLyt1r5WUXCKYZFSFCuKoSaCfmNDcm9TAwCGlow5BwcFAwA2F/r/Woq3ppx7OV9pZod3cwMFkpg7FXLMy2ujiSAyKwgAAAAAAAAAAAAAFk3/6f//nIbNixhLXkuHtcTY4P/2oJBstZabgCowKlJMgbaza2VTYEs8P09SQhcAAAAAAAAvUqa7fJaaQPrcelFGFX9xYXuCZaaSZ7h6U1NXf46SXYhTSEU0S0k+PCV6d10DAwQCAgBb8719h3GIkYdsRpieeImad1hhamlnGkM2UwIMd4VGR4WYYGhSp6iYKJBVODElXkwuKBlTW5yMGwAAAAAAAAAAAAA5N6eZi5GOi1UpNEQpSlZRJBt3fgMoEX+Qm4LGsmA1IWAwlmZIMWg4dGdrQXlhKnaFa3IvJws3LCMMAAAAAAAAAA==",
+    "peaks_clone": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVHbNxvq6VHV4iZB6jHUiVVpkhG20wshFupBKanWUlnl0b2N6fm0bBQICAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4SLHAyaIcDUwqhpPWxouQmTtxpz1wsKaxkZO/sDiuVIUpiqqnflpiYaaeetePhm3/46SaJx1GhXSOVpxxh72slJo+b2ZmMndyUAgETYlpSJtTPDcwf0VtwvCSghoLCQcBAAJBmpTV/9Bp1Fdeepf//9mJ7qGHbX9xqt6igIrDEnE5sInb0WLDnn29Z41qRmxTzbKARGJcp4p4eX9+r3CWUF1hTqG/ZnGAd2ZirZmF/ZGEP5GTYm9MV4yId3xCVnrGrD4NBgcGBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAX7vctP+qmpTy826Po6CI2J1uxaqFX3iHlZxWJkldd3iOfpJGoYpJCQur2XMXFRMOCAJXO7JyZaHu5Y2QOk2JasvIPxQNy6siZ4O5vUBwU1Y5HQwGAQAAAAAAAAAALFbS2f/5xs26cRbK1r1lj6i5zMSlinp3rn9+SYSucVBwsrSNoKGnfHNEQ0RxKQ4EBAIBAABllcbMkL6eQbu0bN5EW6dxhatxhJ19sLtgf3F2cv+6fYNwZkdEa3BIx6m013ALDQwJCgNtlnd9e5DWx317VIOWWrbaZ02Dh491Yqp6UAaYu9qDf5iQn5lfaO+zY4mFa1gmU0I8hjRlebpvEQYFBAIBAAAAAAB+aY+FkKaQbH5pZG4g1qNijVWxmWXNJGCOk1/H3Th9ZGFxkYR0l2NShXqSQHmImW2Eq6IXkic+Oh8SBAEBAAAAAA=="
+   },
+   {
+    "lang": "es",
+    "trans": "trans-es.m4a",
+    "clone": "clone-trans-es.m4a",
+    "duration": 27.4,
+    "text": "¿Crees en la manifestación? Aunque en esa entrevista dijeque quiero ser Spider‐Man en el futuro, no me quedé sentado sin más y entonces pasó. O sea, existe eso de manifestar, pero también hay trabajo de por medio. Así que es ese equilibrio delicado: ¿es el universo el que lo hace suceder, o es algo que haces tú mismo? Y, sinceramente, creo que probablemente es un poco de ambas cosas.",
+    "sim_trans": 0.098,
+    "sim_clone": 0.673,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlY301cCmTToAAAAAAAAAAAAAAABIi1FhnYe84HVKSBiGmGc9EryjZpJsh5eZnE44EwIFBQAAAP+/WV5HmcOurUpzsntjbpeMZD5dlI5AW1BaZwnx8TVKRh0iiQYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVrubECxSjoKqmt6/g33pZK6OBP//2JiVhlNQz+hmblB4SDUNLj4sI1hdcJGorU4FCw0KBgAAAAAAAAAAAAAAAAAAAAAAAAAAADtMjXwAn4GQoz9ypoSAhImHfGA8PBa+smVeYVx8QkY2MJ3RyY5VbRsKPlNzVjYtF2ZTLmR9SEFxA6KdYFlDbmI3FAYAAABWY6PTdLzV3z8BMH4nE2NScY5PQwKEpZViVWlIRmFSKYI/MiYQUCtTEmj//8w5AgQICBKuoG9OHcevLyxET2FNXmJCDFC8twaTdhUSaWRHGxF0UTMgQEs9HiIkJRoBAAIE/+FrfYJ3Fa6+sHyJeXVndZ2FIkJTOGNrR0ppb3JKUzBCMiSGx6lYMCwWAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACltkoZfmxaXVFcXkSni2E6V3RyTQ+RlI7GyYQwTGsyMVoyQIyhh7uunVRDAgQDAQAAL8PAvYWHKkHW/5JmVWk9SbO2mzVskj8Ha3JucmUzPRlAPCQTAAAAAABrgnF1d4uOdHqjps3+zM3EoouEgRhIgn2dhokGvdAKlZNO2t+wRWlRT3FjaUl4e2FjWz9aPQiWhiSScENhem8+5V5CAU13XTJIQEgeUTAPAAAAAAAAAA==",
+    "peaks_clone": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABVqXgqbezZZstAgAAAAAAAAAAAABIbmWfo4O53laTcjHFobHsOrtWweh9qK63gHljEQwMBAAABJ2DhJC/k//guXjCxsDmu8yScTti0aFamY61+T7U3FuccFc7dwsAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABrKFPGoySyIb8l9Oux73ww9pDE8X/kXuje3yntHWJiZd3a0AdQHdRPmWBieuWdUELFR4XAwAAAAAAAAAAAAAAAAAAAAAAAAAAAJueai8QpZ6n1zOq8JrfseDZeZhwY1yCe1mheXmieW95joyHlkmTphcdZJt0hX1VVYBqUHx3oJiTCn1Mh59jqE0qDQQDAgJ0fufcsdSBZxwKVGoSS//bpq7etyj/2bCWnISTerdjb2ZqaDAeX3fRLXPAnWFECQ4UDFn+Y7tUWbGAallccZZ8e3pfKliMVhFfTh8aa3yNMBhmPUVWVl07MCEdGxICAQQI0IHM3b53geL0xsHnhbfOzs1zb1taX4yeUmeLnoRvbTplOIRmgXREIiwVBAMBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGuzNKJk5l5Z46OfpnbgoqYe5x4WV9wh4+pk32jYnOIVVx6UIOvjb6KxVkpCwsLBQQAgNDKyIyN09X/wY5mZ5EuZrSgd5ZpfoVCd5WRlW20nRpiLxgGAwEAAAF5g8L/tYGpnfyQ8Zzlh5XoiUp9mBh9gp5+sK9X/0gcTMVNgtE/VHWBdYaTlS9vf3aDaouFKSCsOCiVjImJf3p7fz8VC4mlNmuLJypTZ1UbAQAAAAAAAA=="
+   }
+  ],
+  "clips_of_person": 1
+ },
+ {
+  "id": "yami-gautam-dhar-clip1",
+  "person": "Yami Gautam Dhar",
+  "clip": 1,
+  "folder": "yami-gautam-dhar/clip1",
+  "spoken": "Hindi and English",
+  "source": "https://youtube.com/shorts/qZ9IQor89BE",
+  "original": "original-hi.mp4",
+  "poster": "poster.jpg",
+  "duration": 53.38,
+  "peaks": "AAAAAAQiFxsuL0VQX0gYK0aCd0hLWW1xPXd1PUpAW0tVZTAhfCZkVXZkGy8eST4oQTNEKiwkJxcPDA8PDQ4NDRESDgwMDQ4QDxAOCw4NVVVRVitpXyRAg3As08HAkDM/N2laLTpASTk/OzorGRoUERIUFRYTExQUFRQVFRMUFBMRFG1mGYmOOU8iO1+JfTAkUE07JCgaMmpxbk07RzQ5JiAYGyMtICAQGCIwGhYTFxgVFBMSFBIUFRIQFBMQEBEMERIPDgoLEg8PDw8PaG90dGK1rjBBY2ZbNzccFiAkJR0VHiATGRoVFBQQFhUUEhEQGBcVFRMWExYVFBIQERMRDw8PExMSEBAps85xwKydx2lKiXdnYzY2KCs2amksjX0uJJt1NyUyUD87MjQlIxsbGBQQDg4PDA4LCg0LDQoLCQ4MDAoMCg4ODA4QDBAQHY6SW6+gf8lyOWlVVz5ENTArHVNrPzs1JREODRATEA8PDhISDw4PDA4dGBkVTE+OmGhLcI2RMV6dnG1QXzRmXEk6ao9HHSIYGBgWERMWFBQTExIWFhYoNiRF+Ou9uYPb9940KauWRkVUSy8cHxcWEQ8UFBIREA8UFhQQEA4RJWReRkVZbU9bekw8MHyiXkRRTkEdHxY2UEs5OkIxKi4oLj01OEgnEw4NEw4QDgwLDxAODg0Mo4D9+PTvg7zRvrdpPczm5Ikw/f7XR0WBaUcoGUxKR0JERR1SjZmLHRemmZSIWu/qqaM5dpZ5QXRfTSOOakFDaj4tTUNfbENHOjQ/QCwiRWhUNIVkNGJOWkpaUC8fRzNNXjhhWyAajo8/HnRYLR0SV2FdSE8xSSUxImCCNCYXJTQ2Mjd7dzArmYBRWTk5QV0kFtTZMRdTaENGSy4qMiMXFxYVFhMVFRUUDxETFhUSi4cjhXHI2O7giL/Oj2h9MjA5JyMiKiAjIRgdHBwfGhw7REtGQkU6QkLx1qJAg4M6L3uURjS3eW9vzGhkQYNlSCk8PiwnJR0XJBsnJCIYGRoXIRgZGBYsMCQwHxUWFhsjHP/9/8eoU+/APFyJqMmdeViAhIVD2OO1fm1mcV9YQzwhLBgYFBITFhUREhERFRMVFRIYGSMcHyIcGx0f9/+Ah+9dSLfwjKDWrb2um3w9KJafwVZRR7CihVhLhYduQCajyFQ8TExS+N9OWUgx4e7gpkdPy6BgjKpdVFZnRzIbUZGROSBiUT4iUGIyL3VXGYadLBxbXjhHWKN2GiO8Z2fIj25hWjYmHB8fHBgmGDpDOD43JsT59Pzi+LlVhLRnOCohHhwYFhUXFBYTFBoTFhoXHDZf/6ij0dLbtrJaP4g8Jsz/9DBI8P7St6ZQwahmYlBfRzovKBxDOTe/5r3OUE8+ZIh2+9JCOpnRoE47iLigc6Cdtkolk2swJkY8PipNTW5nRRoaEhIiGUDU/yww6vXzv79s3ebkcf/tdqHlgdVpkFhugUpxWT09goCl20crIf//4Lb/jFOVxSWud0klHE9hbCgsZxgvu7VQK3N5P4h2NJGJTEpJUSiRzjMfGhkWEEm0jdXM/9nAbv/zhPrv5XLl5r59TkhGSUI9Pjg6Oj45Pzs1OT1AQUE0OycQND5BRj89PUBBQWj8//jzuZdHQ7StfXl1fVNTYqpkWU+bYD4pZoCDeqGSTJW2dXBebaeeSkj/1UmZxKacgXdoR0hFQjs7NTQWIThAPz8/PTw+OjY9OjU4QGehW6eYbKKeUEKNdE9+cWxghX9RSGp2VExwTENBQjk5QDk1OTk=",
+  "tracks": [
+   {
+    "lang": "en",
+    "trans": "trans-en.m4a",
+    "clone": "clone-trans-en.m4a",
+    "duration": 56.9,
+    "text": "If you want, whether you send me from the NIA, or from the ID, or as the CM of Kashmir, it won’t make any difference. Terrorism is a business. It has nothing to do withsome drama of freedom; it has everything to do with money. If America gives Pakistan crores of rupees to catch Bin Laden, then Pakistan will pretend to look for him; it won’t hand him over. So the funding keeps going on. It’s the same in the Valley. Out of the 29 states, Kashmir gets the most funding from the Center, so there’s peace there, and development. But the top politicians, corrupt bureaucrats, and big businessmen, have been exploiting Kashmir’s conflict economy for years, to line their own pockets. They’ll pretend to seek peace, but won’t let it happen.",
+    "sim_trans": 0.114,
+    "sim_clone": 0.721,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgqrQFAxfVmqSo6lqMSMiWX+MkpY6HUEUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADF96an6ANEw9KiUfbFsrKy8pPz0rBV1nUjI+Sxwgi54EAAAAM2CJkpORVEdOWUg9GQQEBAMBG4infg4/TTAyRUBaaVM6GyosM1h3gm9aFgUGAgl1fXiQkDQOVVUUFR4wNUxGPD0OBhpUMzEeMUQvMSwNAwEBAQAAQy8gHTI/SE0fFDZGRhJIUSovGj09DAkmIRAHJSEOAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACL//PO2p5WVg0ZnjV5bECpWU0ZjOBoJfYhLRFc3MxhKLBsDAwAAAAAAAAAAAAEraiFunkMmODTbuSGVoFseXDlGQioxOSMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMWOKVE4ptP/rujxueVJWWQ4JEXGQjnJ3Qz0dAgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGBrZ9u8GRED+f/pKWygWVRQRTlfWGVrRFJbF0BZWE41IhUGAAAAAAAAgXMjbYFOhb7c0J9LZWYimM9gSUIQ///MODs6K0DBt3M2FykkiXNRUCVERhEtNSsORjYyJzI3NCVi/+EUNgk8Qy8lXcTFtxlPTEk5EAQCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6dHQ7JvX//ylPXTUXwdykN0BbPxwcVhM8YWY4LTYxIUA4GQlDRSMzMiokCAM9Si4aLld6b0IpGSxtbDEVLSciJywoGxgbDgEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAdgY9+yyEKPP/5ppuUlYlyMlxlFxxEEZKNVUYrNTQyLhIOAwEBAAAAAAAAAAAAAAAAAAAAAAAAAT58Q0wtEG9TPVsrh4mSZF18Z2RxQNbPq0VEPScKAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABS///YOJ9+Hm1fOR+esq5meHmRqJt4cUkeM3F2knkgKRMEAgIBAA+mlVQvdpOYjWmKoYcTCwdXU1lVVlEpJhMvcFI3OEBEDTYsLD8/F3ZzSEo1PzocBAccb2pNfWUxHQYZT1ZQOSQKbYF3YCMEAwEAFz4uJUcuRk04IREQFBILCwoBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+qhJ0cQxO2v9JECj/nJ+BQF+JQFlQWmZgShsFBAICAAE+S2X//yEQEwRSZkVXXA8l1vC6FCU9SCMkGGN2EgdEQzsiKywZIzA9PScZBgMBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAApfYRoVgFhJSzseLzQEXXuIgU49h2hbWC9VTkIrTVJTSBsXOjBnTU4IPkItA0M2O0BTQ0M0MjEgBj1AIRchJyUcGg0YHgsBAQABElU8O5engDQvLzAeIxUTFwUiJwUMEgoBEBQCAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAADxp9vsyeC16mK2qXmId8Z0UsHYC2dhsPF3abl30vLAwJBAIBAFu4NRREio5/T0BotbRdTU4fIY+JDRYoGQ8EAgEAAAAA",
+    "peaks_clone": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATZeqKh1AQkJ10tr/XT5Kg/WXsMZSIkYNCAcEAwIBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHFyIbnR3WlU9OzkqZUZGPTFARDUkFj9dTEtLWjgqaO0pHxkQOlBhZnJdWltibWRVLREUDwsJJ73yhhpBdlFKald+YHVhKUpPWnaRfWdGJRkPDRaHapWKglEhemo3JjdVZXZnWlAZFB2JSVkmTl97aS4YDg0ICAgHXzMvHVVdaVgeKURnai9fU0hDIk9BGBcaHhsNKCARCAYCAQIBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAyOn/+S103PGvFVTkmpKKTWOSUSBQRwWjcxXTiNAQBg/JhUJBwIBAQEAAAAAAAJUUjh3iFJGUlXvcCG1o3hXajpZZUVUPBEHBwYFBAMCAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYUplU084g///n2ZYWElUNigZJnSAjY6UUkEQDwwFBAMCAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD9cXbh8Qx8T+/aoRpPBOml4T0lTOGl/Qm9fGk5YSzskGhIKBwUEBQMDj0wfh31drdnHz1hSpqg30N9OVF0Y//5rOlJbVDp9cVdKLTNLXmyHTElbSSJMZU4ZXFpNUkVmIz1RrY0tYhV5ckpNYa3EcDObY1ImEQ8GBAICAQEAAAAAAAAAAAAAAAAAAAAAAAA8cE5JLP//3TtndWgXi5VrTVxiRBQjTRk+b29DK05KPk0gMBRfWCs9OCAXJw5hXSwgWneKdVFLKSk9UDApSEk2MzM9FxgZEAgFAwMDAwICAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANPk6eqpzUi///GfHqdtm45RGtuMUJOQHV9SkYuMDgnHBALBwcHBAMCAgIBAQAAAAAAAAAAAAAAAmp9MlkeKZldTzRBnYiccGd7ZZFAQbqAXD1NLhYMCQgDAwIBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc//3/RbtNMbJBRS+puKhKgHZ9enlwYzVMIJKPgm4vOCIRDwkHBxmUgIZRcn6YhVij4YEwTxlmXmWDd0dRJyMwZ05Ga2NNHENEREY4NVd6Vy8iTzQZEBQ1dnBblIZWPBc5UVheSEAVf3puVRoTEAsJHE1JMU0oVWo9NR0RERAICBcFBQUDAgIBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAuoht5lRtv4P9RJDbDnNaYUXGRgXZfVFxTTEATEw0LBwlDZGT3/zInQxVUi3Nweh86kopvME5YdD80E7lxNROgt0YuV0g8NUJLUi0TDAkGBAMEAwICAgICAgEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAxldysesFV8bEA8STUSVHOkn2M4fnRaNlCDX2slT1RdV0ogRDh5XDUfKlIkFm9GWSdZV0U4T0AdGEY/Mic2OyghGhEoIBELCQgJJ1BfY6GaXEtBTzQnNyMYEg8kKw8bEgoHFiAJBgUDAQEBAAAAAAAAAAAAAAAAAAAAAAAAAhqz//+AHyqZPnu6zJZTVGFfOFusah0hEFB5jGZXLBwRCwkHCC/DXS1DnqOHYjdIy647YF8iIVFhGhwhFA4HBgYFBAMB"
+   },
+   {
+    "lang": "ta",
+    "trans": "trans-ta.m4a",
+    "clone": "clone-trans-ta.m4a",
+    "duration": 63.58,
+    "text": "நீங்கள் NIA-க்கு என்னை அனுப்ப விரும்பினாலும், ID-க்காக அனுப்பினாலும், அல்லது காஷ்மீரின் முதலமைச்சராக அனுப்பினாலும், எனக்கு அதில் எந்த வேறுபாடும் இருக்காது. பயங்கரவாதம் ஒரு தொழில்தான். பயங்கரவாதம் வணிகமாகும். அதற்கு சுதந்திரத்தின் நாடகத்துடன் எந்த தொடர்பும் இல்லை, ஆனால் பணத்துடன் எல்லாமும் தொடர்புடையது. அமெரிக்கா பாகிஸ்தானை ஒசாமில்லாகானை பிடிக்க கோடிக்கணக்க ரூபாய்களை தரினால், பாகிஸ்தான் அதனை கண்டுபிடிக்கிறதாக வேடிக்காட்டும், பிடிக்காது; தன் நிதியம் ஓடிக் கொண்டிருக்க. பள்ளத்திலையும் அதே சூழல். 29 மாநிலங்களில் காஷ்மீரத்துக்கு மத்தியத்திலிருந்து அதிக நிதி கிடைக்கும், அங்கு அமைதி இருக்க, வளர்ச்சி இருக்கும் என்பதற்காக. ஆனால் அங்கு உயரிய அரசியலாளர்கள், ஊழிய bureaucrats, பெரிய தொழிலதிபர்கள், தங்கள் கையெடுப்பை சூடாக்க, வருடங்களாக காஷ்மீரத்தின் συγκ்சி பொருளாதாரையும் அதிலிருந்து வரும் நிதியையும் பலப்படுத்தி வருகிறார்கள். அவர்கள் அமைதியை ஏற்படுத்துகிறோம் என்று நாடகம் செய்யப்பார்கள், ஆனால் அது கிடைக்க விடமாட்டார்கள்.",
+    "sim_trans": 0.204,
+    "sim_clone": 0.67,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABoZoOHgIB1ODgozKiGcnMynp1dRESHhpNeUVeGpmkWBBxLV0NGaVw2N1dOMjVENzJSSgUCYHI/UFBUXTw3TkgyTDkyKilFLhsQAgIBAAAAAAAAAAAAAAAAAAAAAAAAAAD//6mWeTx9fVQKLfDn1l1dwsAtRz0FSVg6Q1BGLywqGQoCAQAAAAAAAAAAAAAAAAAAAP//V1FPamojU1QMHj6AsqU6Ozs1SUNAM0QxKzAxSjllgUZ6akhPLxc5LVNuno1pOVVGKjobBiUrPkpENR40PB4FAQEBABxUbEVWSAcsgMKSG0wyIxQnKiUgG2BiGjI6PTJHFjxjVzsfHRoXFxsEFTFbTykRDwQAAAAA//+7zMtvP2X/lrIiu5+VXH5vJU9OOiQFLkkrOTYiEAMGd39raBoDAgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAfLqYant1Oy57qoygT46QjhpmSBIIAgEKW1kmNjwnfHAraFxOECcPFBEGAQMCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAu9jmRvJAYxVERMNkxOY4Z5Qjx8dnpzDAhOSzY3nujzNWlYb1oKJVI3W0MzW0YzKUtVFD1OPz88NRMwMBojGxAPM0g8FAQFBANJtYRpdpqEIAQCqLQpVVAGLzsvVlYhJzYvFxSur3QeMhQQAh8pFzUqKRwnIh8aFxcUFAQBAgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABrT/MVKNdWhTCWTU5JILyu7BFiE8N1cHov/eLjsqHgUBAAAAC0BQO2RS///sKVBJJXf//nkmcItmLDQpBxlGFEAbBC4vCwMTNDxQUDQrAy5RJ0k9BSc1MCkiCm58YzEdKh8kGAE3OyYWCx5qfFYeBwEBAACF0tqIESMmKycIDYyUREdaJSQkJikOARVYTxkUGisGPRYqDxoiGSEXIEhULSsyCiMrMCsfGwIOSEwhAhMiExQFADg4LiUGAi1MHxAJEwIBAQA9cyUUDykrHCQkMS8RHBsnHjAFECgSChMQFwQDKh4HAQICARlrXiEdPEQFBDo3EiANLyANCQIAAABUlERkbnh4MjxBT1RAQyMVBQIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAfKEvP0bejfzvuzgoJBxtNQ0KeiDIvHJRqV1IjJ2ZpaHh6PjgxUlYiIU0mMDEbGQUBGlRkgGcuNiUkRUhFODgNAjc0Bhc4Mxw6Pw4BBDs8TmcKB0w+OjcnIRgWT2FBKgkwKDFJJBATCx0lBxwvIzcLAQ8mKBECAgICAQAArJonIigxGjxrVF5lRCY5PB0qOjQPAQkuMwxqdCoxOhcMAhoXKiUtMSkCASIoGCAdDAgjBzEqBwAYVGIRCSEeAgADBQT0///ckMXdKZeXGBAdGhMWGCeXqVtdPYf//+ZvahMOGyJHX2q+sR5OHCQ0Ox0PAgICAAAAIi46O1JBMTUjJ2kaCg8dJyZmQAIpYuK7hwgjNBQAABY8PiAeIlxPCQUsLR8VGB0jIyAfBzA7IRBORyESAAEBAAAAkJ4VE1VRIwcAG1EgDRhcWmpXAggkGiMYExcWFCZvfVQKAQ0xLhAAAgJwjmxLSmdwIBVbYIyDTxQ7NQUUT4GPjzo0IwwQEQ4cBwEIEQ4MCRAUEgoRJTssGgMaJBkYD1JkTgpWYjUdDhASCwcCAABqZBQbCCUjFAwJFRMwPSoZDA4JDAwECA0TEgoQFAgCAEFHCRsEADMwDA4CCAwJGhMJBg8RJCUQBgoKBgEAAACa9KEgxcpPTTqbb0Q9IgMIgV1NHIV1W0UtNzUtTzMuEh4yRkg5HAI+VjIsCAM6KS5BNzQsGTw5GRcuLhQvRkt8dUtRI0AaGw4rPSlDNQYQR0UyKwc9OzAJAQEBAQEAAHzx8L6UwcGFcGANMhINI0I8hHgIAlh8FDM1Rh8/QhICN0VDIwYOEwIAAAAAAAA=",
+    "peaks_clone": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJEVJOSuMWrioND/v+Ig4hblZttX1RWh32CaE/E4GcdF1RqbTxsw4ZDRVZYN2FfZEdKJg0OcnVCfotmY0M4Ul1MMEw3QT5XNy8TEAsGAwICAgICAQEBAQEAAAAAAAAAAAFkp5vhuEzIuE0ZSuD/4EiFw4ZJSSURXWtKMldFMjM0IBEIBQUEAwIBAQAAAAAAAAAAAmx7iH13ycRNk48WX0Rcu7NHUE00V19pXlk6PkNKYz1iblFWUU9QRhhXM29vq3tkSVFXPy8dCyM1KzItRDZFNykLDAoIBieBmWFvRxZIdIh8O2lJMx5QTzQ4JGNrL2JOYEM5J0FzXDFBKCItJBYJLScpNxYXDwkJBwcI/+O5+vF6eKL/m81Dz8KsSZViUF5ZOycSLFxEZmM7Iw0ijFdhRyITDAoGBAMCAQEBAAEAAAAAAAAAAAAAAAAASXGona+SeFyw6qevVZmbczdKUSkZDQoYRl1RX1s/e3lWaX1QKTokGRAJCggHBQMCAgIBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACh/na26QhZijHVRT2Vxdum5k2/y4bSLKiWTcldSgKTsQ41tgW0WNmphZGlhbIJUSn96MF5rSWttXChWUUtiPkA2hphcKhIQDw5Ax0NYXZpzYRoZhZBuaC8aKHk4fG5ZVXZdV01jpmlaRyocHlNXLmRFMT42Qz89KxQZDQkGCAQCAgEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACnyadsD5/9dTHHjq+zwp//yNSzx6akoVpK9/VV9aLA8PCQgINUl5S3hQ//+qZ3hiaFytrGFtc0xHV11CESl2PG4pD0iBHRA0UXOQk2Q5FFFkXmNLFEeBRXxbJ2VfYGRWWVFFKg45Tjo8PDVIYksyGhEOCgqM5excLipwXkoWKJNyVFg+Tjs8OEEhDSU4UUs2KzYgaTs/HTlHOzouKjJTMU89HEJGbltDNA8jMywZChU2SSUMC1Z4XnEQICc1HhYRFQgIBgdMiVA5OE9mQVtSWV1NTkVHOEkVIUcwHzAiHA4LJxkOCAoJCCJKbVNhlnkYEpB6MkUzNE4rEQoIBQY4T0a4xJyQakw8XltJSD4ZDwsHBwUEAwMCAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEgP3nu8OnsnXD/xC8lHkBOoYLA0nlmO8JehpdbWYmNhXZYX2RUZmpXQI1kXmBFRhoPVEVhaFtrVjlVZ2d3fX0SF4NtFU1YVkpaYRwREWV1iIkYHXJRfURDREo9Pls/LDpsRlWEVjI1LnFtHEKNbnQUFD5XTSMTDhALCAUFY1hkS29qXm1tVXuWeD9+dzxiZXUgEyBZWTNQX0V+RzIVFFg7UGFkVjcRGE1EVVczJiVEEksoFgwjO0cgGSEZCQoLDQqf/+BybJGshWd7OSVORD5QXG3L8Y6TYIz//3CedD02TVmTVW6JVH97WU1QakIaEg8KCQQEOFJ3jayac5BSXpE3HzJebl92OxBNQYi1fiFETBgKB0KstVlfVJdRHyFgYVtgSVtnN05LFl9YQiVYcj0VEw0IBgYLZ2RgR3lxOxUTVUhZL0+0gYlUGipqTktPPD1HNzllWTgbFig6NhIMDRVuV1mDXndsaE2BZ1BpNStXThY0SHibeEdmMDM9OzVDFA0bRS8bJyQ7QCszXGtWKxBGXDxOO2xNTDVaYjI7LBgbFQwHBglQOUZXN2JbOCYgHhYtSi0pJSUsMCckMDY2NCssLRoQC0pPKSwNCzkpIhYJISYVIRQUERUnJygTEBATDgkGBAT//8ld//+XeKX4op6pPR0enGlnZoiCpI1EioRObnVMO1KMp7dOJRprc4lbHyGLRY5qXVJGS2x7TDBKV0NEPUFWM2NWUVtUMjpeYjxnVhg8bFsrWjl7ZFAUExAQDwgFBXHJsHqEdItrkYkrZxNRS32luagjHXeENmpCPEk9MBYJMDU9GRIgEAgFBgUFBAU="
+   },
+   {
+    "lang": "ko",
+    "trans": "trans-ko.m4a",
+    "clone": "clone-trans-ko.m4a",
+    "duration": 58.16,
+    "text": "하지만 원하신다면 저를 NIA에서 보내셔도 됩니다. ID 측에서 보내셔도 되고, 카슈미르의 수장이 되라고 보내셔도 돼요. 어떤 식으로 보내든 차이는 없습니다. 테러리즘은 사업입니다. 테러리즘은 장사일 뿐, 자유 드라마와는 상관없습니다. 오직 돈과 관련이 있죠. 미국이 파키스탄에 억 달러를 준다면, 오사마 빈 라덴을 잡으라고요. 그럼 파키스탄은그를 찾는 척만 하겠죠. 잡지는 않습니다. 돈줄이 계속 돌게 하려고요. 발리에서도 상황은 똑같습니다. 29개 주 중 카슈미르는연방 지원을 가장 많이 받습니다. 거기에 평화가 있고, 발전이 있게 하려고요. 하지만 그곳의 유력 정치인과, 부패한 관료들, 거대 자본가들은자기 주머니를 불리려고수년째 카슈미르의 분쟁 경제를한껏 이용해 왔습니다. 그들은 평화를 얻겠다고 말하지만, 실제로 이루어지게 하진 않을 겁니다.",
+    "sim_trans": 0.193,
+    "sim_clone": 0.747,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAG3//8ibj6L//2VucMDt8P+Ao8+ikGt3d5T+03e93L6WpIP4GKnMgJyNplybwZV9fZGUo2u21qGOoKpph4UqD7O9l6usg2qEgZB6Kaavs7WihbScSgkCAgIAHv//rqu1P6GYNHd/h67agWaKExiWmIyAajlcX3VxHmtyVxRYVioDAQEBAGVc//+RkltngIG1tImJXWVhUkLW1GhYdC2GfYyscn+RJAmXjoyIZV+AE39TKHd7c2FKHgMAAAAAAAAAb8m7DwZX///kiIFkMkztr6UUFLOTl59FhaiVSyZNYDyVb16ixHu1rioyKj2FjJF/c3dNEQIBAQAAAAAAAAAqQZmw6vr///2pcF9lPUiAfYV3XVo4LmNqsNzlt0Btam9mbyOLmFMLAwQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgARMliZiJBkX1I0UENWVDM0XkdnYU5KWihjmn9iWzMEMzgxMy4EOGF/bbh1SE1AfYuPkGJtXk50VTQvMSQuQzghE4hucX0/FHBQLy8qJS43EQEAAQEBAQAAOUVMYU9ofy4KBhgNSUY8Njd4flEUUFxMSFU7LCQXBgQ/WUELAwEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAHWJaR21yL1thSy9+lC0qFElFFRFhgTZtSxp/ej04LFGjlUhxVFNNLiQmIDFnVzJFOh0HBQYEAgEBd3ZFSySUukbBvBpAJi0mI+P/UGtkN0Y+MSgqhlhpbncbJEtgWT8KAgEBAQAAAAEbV33q2CMeSyNHFzIhKSQJC2aELi8WCwUePC5QSQ5ANh4SETAjDCZADRSJhR04PDpKDwQrXE8eAwEBAQEAATU3bGwGBjY0JTwvgZRXHCQxGBkZJT09CAICAQAAAA81QjwbFCQ2TDMtEBwnWUUqOgkSEEJMQB9TTycnLygQGShLNw4EAQAAAAAOQllAMCMnOVE+LlRXDjgpPTY2L3lyLl86GAVAHgWAayUiJB8fGz08CgMCAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwIBAAAuVFqjl2Ipanw2aFVhsHg8MzkpQ0xNQS5Xb6BeVmpkXmA5UVBWZ2uuc1tMeIJHRSg/OTs3NzcqDCQwNUU3dHZPSikoUVFON2ROO0MlND8fMRcFAAAAAQAAACkNZ2UyTXqGVRISHyElMlNXcmVMLQIMKy8iAQIBAAAUL0lcX09CQFFBQ0Q6GUJbWCU+Oz8jCDIrHxABAAAAAAAAAAAAAAAGS6WfIEpExv/iKCErMEEdO1IzC0djTi4lPT0pX3EuBjgoSkQ4HzMuOT4sKCQzOT84AwwPHggAEjlxh2svLSEfNSsyNiYGLSkSAQICAAAkHWtxVWJ+eRMUL+gUSkouJoiUDSsePzUkFgIDAgAAFD1B9UEqMyU2PBknPDgxICQ6NgsSHicgIyM2OycEGhkQAQEBABMbJB4mQaiVGA0aOEcWQU5RORsfGzYtPjouBg0OKzArKkI/HREjKRsVFhkeKh8DAgQDAyc2RBcWCCmjXQgMFxcxMyojLSw6IBUcCQ4SDDQuBgECAgEAAAABEDwVTjg3NxsVEh8pMCI1LyYxX10FA0VECyJaIB8ZRlIXJhsaDR9UQxABAgIBACU2RTgiBCVRNwIaIBIoL0JQQhYnIiM2JCgwHh4gJUZEGyIkFyAuHBMWCigUDgIAAAAAAAA=",
+    "peaks_clone": "AQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqt9Xu3o6P/54qSYHjF29R2ufnRWTVVWz/k03KTycl9XlqJI4u3bryVZ1FfdXxiZm59k2l8ooBidqRWPngqGmKFX4edVVNuaXVlNnpnY3SGL2cvGw4PCQgGCY261OfITaOtSjhVe2/JUDNsHRxacWywSj1LSUlOITVEMB03QhgLCwkHCQpBh/NsSl+Kh3mjub+3bldMPz2yrGdreUdik3SUdkBvKiBoYYykRTFbKlcxHS09LRwVDAYHBQUGAwQCPrCsMhkX///FcFdhKSWlk4wvJHVqepcwgph4Ri02Py1XXlh2qHpibCcxVC1PX1dqMTUZDwsLCAkLCQgFBgUKP1GGyv///P/3lo+JRjxsY2twYEQ+SkFHh+v/2mdwcWFqcSwxNxwMDg0MCQcBAQEBAQIBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAwEzJmf//v+gsmyAo2OLi3dPZjg0S114b0Z0s6aViDAWWWhcV0oSXFVSWpjFo6Rr48jViWqCg2VvbWRTWR8zMmVsU62NaZ47QllMTmNcTy4iEQkJCgcJCAQCR2V+oG6dwzkZFC4li3h2aE2hoTwrNFZUk6BacGQpDBJtMSsPCgoIBAMCAgIBAQAAAAAAAAAAAAAAAAAAAQQCAAAAKJabY8H0XcTqcjFCiC5AI319IRxuj3qCbSq3iV1STEvpn4DQro12Oj84RFZqV3GBXDQQEBMNCgYHbo+AjJD/9J3QyTFNKkFWUquvVs2hXG9dSCgubXudhFwpTHhrZTsQERAMDAcDAwgwYL7/2X5NYS2DIUwrYVcXHqCmWWssHyQtWHyygh+ELy5FPW1GNENMJy1md0ZSWoCHMBFPXjorDgwNCQcFBU87TyURFnp7Z4BpZHlJNEYzRUs5JC0cDg0JCAYFBxZJamdXMDRmd3t7HixPenVJTyAUGlpqVEiRckhRUUMsPFZRTR0PDQsKBwYYO01eWV1zqrRuVmBdI3VQTCVBXmRYUFlSNBiLLhajrDZDLEo+NCcrDgoKBwQDAgEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQQEAgI9iYPIsJxe1b57w3h8+49NNFxBh4aHc0N0nYFugpiQqpZ3b19qd4uzcHRmwNJ+e1x6hW9PWWpLHDU6MTtE28xjUH4tVFd6foNZRTs8REUhIxQLCQYJCQYDAzckuM1IbNDyzkQ9OTA3TFtSXaJyMx4vZ2skDhIKBwceODqIkT5IbJhdbnJqGzZ+gjYza30/GDYrHQwGBQYFBQQCAQEAAAAIOqn3Vcak+v/sck4fVnc4cLR1Pqawn1g0XXRMnZo4HEg2WlJTKHE2UVNaT045Wks8FxghUCEPJVOOjnlUR10qSEtTUkQeRj0nDRAMBwYQN4ixjNfx/0BAOd87rLtxSoqNKldCklRTIhQODwYEIjM7sVtsmGZKWDZSV3hcWF16kTscLEQ0YF9UYjoYPUEcDwwLBx83NklTgrWZbz4wo3sdWWNgRkdcXmVgfmxdLCsiSFFCQqeXTDM1OjIlKDlBXjgWDw0KCzRDQ3FBMijMfzUoJzx0lGNJSVtDJUgrFR4fIishDQsKCAsGBgMGNH5Mu4anh1k8NjI2NEZ0ZGNZyXYiIKb/MjyJXlNIOFYsRC42JkhSYTUUDxELCEZ0ZMiKG0//giI+VDROl8DBglJKXGeIRi9XNz1fZlhIRU1iQTxQPScgFR8WDAgFBAQDAwI="
+   },
+   {
+    "lang": "es",
+    "trans": "trans-es.m4a",
+    "clone": "clone-trans-es.m4a",
+    "duration": 57.44,
+    "text": "Pero si quieren, que me envíen desde el NIA, o desde el ID, o haciéndose pasar por el jefe de Gobierno de Cachemira, no hará ninguna diferencia. El terrorismo es un negocio, el terrorismo es un negocio. No tiene nada que ver con el drama de la libertad, pero sí todo que ver con el dinero. Si América le da a Pakistán cientos de millones de rupias para capturar a Bin Laden, entonces Pakistán fingirá buscarlo, no lo capturará, para que siga fluyendo su financiación. La misma situación en el valle: de los 29 estados, Cachemira recibe la máxima financiación del centro, para que haya paz y desarrollo. Pero los políticos de allí, los burócratas corruptos y los grandes empresarios, llevan años aprovechando a tope la economía del conflicto. Fingirán lograr la paz pero no dejarán que se logre.",
+    "sim_trans": -0.062,
+    "sim_clone": 0.665,
+    "peaks_trans": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD////DtnlGe3B2hCgDRxF2k9n/nVNBJB8UBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFNXikpKWhHRTREGCeYGSkYBf1NV7IlpTQXl/X52KY1mCj46nkhkDAgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEmJbM3RvMzZYSzAMA0dYZE6MknaEUAYDL7r/aycyJU50fk0/ZjcvUEcPkkQ2PbytUB9nenE0PRMPi2wTTlRfVTFPTEBMcqhTQE5NTUoYU0cLSzEwJ1NibPv/igwMBgQXLoKl///m9MlUUktbVWJwcXtDTzoQXGRvZERCIyI6QCIMBAQDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWxdUhk4rY5jfXtpZEQjKklgZCQoSkpAUmFOTVRTSi0dUWBJBAECAQEBGWtkMw+WfH+AaXBSKC1QbWYlGWpkUV1UND84LxofQkkaAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABafMvqmA4abJB7aGxeTbKsjZqQMRxdO3d0SBJRSz47MBo8sqY6VFNDSUtQNUJFR0hBEl6ShkIdEAMCAgIAPJOBpI8+ZUZzb2pFEQQBmoNjdHE2GFtFV1BVED01PjsuMzkpLiwkGhEGAQAAAAAMLnmo//+aNn+vj3RrCyH/+kVbbBmB//XYOwzpuQkYKRsXB3b//FZVUhkSD0aKg4JmWLGbQhlFPi43Lx5KbFhVSRRghzM9U1cSXodKNbmqrw19kAoFITFUlqaCkSgkHh0faqW5bT49Ix0NAwMmU01ACmRkRCk6Zi8QB55RDC4kDxPdxD5FDjROOi4IJztYrY4lIRUVCC2zijQtJR4PAwECA1BrcIq2diY92ZYMBzQ1X4BPd3kXCgICAQAAAAAAubeQhhk0RBIYGlQ7maQbCDsvMxc7XUE3NjoTGh4LLzMpNjEgDDg4FhEyRFAhEgcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUO2859AW11SFQhXkjkVQTopc3kVFDlUKzcrLzEnHbysgCUcIRMIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMGFcT1A2FDtXT0VBGEdAWo+gaFgpHAWR5shliIQkEAMCAQAAAMD/thM1VFFFV12K6HZHSjUcFElJUU57t2Vr32IMGjI8O5tXCEcsXlktCT06GRpMSzlMTSoTFFhWNCcwRE88AQEAReixx04jcaydSGisQQL7/9pLDwYBAQAAAjo8UEocIK/JfICDfzspJgkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALbEdaMVQ/EgNzc0hPQRRbDoNjNCNsaUoeVVU1IAICAQAAAC5nXhsRKkxujX4Pda2KDKZYHBJTZy5XUhIIF4RgGRAAAQAAABwyMVRYLRVXhNCpP1pkJDpJNE9mQi2b3sNZZEcWDQECAQAAAAs4j4ufrJmQlHs2OUQaQnoTYEkxMSMvh5orKVluPgFjaQ1RTSFqSiA0UyRKKiEpWXFEPyQMMlIxHwkWKAUTBzUcCwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAKDIuBV08TETlhbbGiOzomBgMBABo0im9hY+r4LyyHhwfXz8xxFBYHAQAAAAByXHVdQitlWTZTERiSj3hzGRIyLxU+PzQ8LBUVEgEAAAAAAAA=",
+    "peaks_clone": "AQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH////f5I5Yem1/ezYUMSJ4s8H/zGtFNBoQCwcGBgQDAgEAAAAAAAAAAAAAAAAAAAAAAAAAIZanbGion5VQQz+mrafTtXZ4xfaLRmhxXo54ZW19aU6GgX5qRyAVDgsFBAMCAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGldoWZpmKEpqWy0VFT5BUjSfwIhvNhkSOoCyTUpXPUBug2BIXUpDalAdlkBVI8LQXyt4dIY2LCsfkXMoNmhsdkhiL05ObHU+UVtEUVk9UFocZzo9QGV4a7S4TSEWFQwiHm2B2rW80HxjUU9POlJecGJWYTggdHx/ekk5LjNGRC0ODAwFAgICAgEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlBsSBky3HJ2xcdqeD4uL1hyVlUtSj9FY187VlpUKU0vQ0suDg4JDQcFHIZ1Oi+rgXeZaqBxKjhGXklJJkZRSWZbPUBMI0AlP0IgCwkFBAMCAgIBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARUasXvciRSfqV/e3JlYXp8bHyhKz+NS6eIbB9lZVdRRTY7dYhhgW5zZFVZRFVbV0k2Fk1nZzIqEBEODAcGPdSGsYl2hW94pJpNFBIYuZ2Ek5krVYlEpoRmHldIR0wxO0AzLzghFQ4KBQUDAwVDSHzG//9ka534mshyG2XRypioqjWdy///PSr/oSIjNlFDF3XSpYBsSD4+N0eNjIVsSa6lSkiIaEpPRUlqcGGBWjeMmTA7jXEdi7lkZZ2LgySGjx8kZGR5lbSQrzdFQUI5SYCPSY1wSiETDg0rhWBNHaicT1BciFUpT8A9PUVLPiHEk3ZRIGxpYSweNF9tiV9MMzNOH1GMeFxKNiEWDBILDlCFsL///z1c8bokKGxndIxfY0YaFRENCAQEAwIDYV1ogDFcbENIRXFHxbQmHVZzTjeBfVFMSz5BH0AWSlVBOD8fKVFCNj8+UzMYFgcHBwYFBQMCAgIBAgEBAQAAAAAAAAAADUWQr2RijZZjRihwgk9Edyw9w39LQmlhRk9FVUc/MWpqXTEuJBMJCAUFBAMDAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACJKiZj4JOSVZ8dFNFHVZJYGl+vKlNVRyS/7RtyXNXHhkTDAcGCKndfyi7jnZycZL/311klFRTQVpRlm9rfGGUjDs4TTpSVoVBImpQYmM4LWFQPyZkV1B9Xyw8MnJsUTE6J0UUCQoJYNmbpzsxlLWgXWjMMh/L459CMhoRDwcHD0hLlmVNNHhnUXJxSi0nFw4GBwYFBAMDAgEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUcWdkT19aPBSQnmhqQyKJKoR3Tz1uY1A6ZXFnJhMPDQcFBEKDZVAkNoiFxrcyL5ZgKYR2TUKFhUeUgyoaOpSIPDQREQkHBzFUQ5l7VDR/hMKYgLCLZWuHNS5aRkuh8rFphWdBIxMOCgUEBERs8/2KnX90lp90holWVpYuTHdcbiODnKJcVoelNjKIgTx3m1yNbS88WVdMQ1FVVlZhWyodPG1CGxYkYQs2GiocCgcEBQQEAwIBAQEAAAAAAAAAAAAAAAENIqa8s2s+MGqHo6mNY1E1Dw8LCTFatIR5hf//R06chBzB5ddpTDgcFQ0IBwaKsn1gZluGa4SINT2Val9WOzNiPjqAVVVILiolDwoFBgUFBgQ="
+   }
+  ],
+  "clips_of_person": 1
+ }
+]
+</script>
+<script>
+(function () {
+  "use strict";
+  var CLIPS = JSON.parse(document.getElementById("data").textContent);
+  var LANGS = { en: ["English", ""], hi: ["Hindi", "हिन्दी"], ta: ["Tamil", "தமிழ்"], ko: ["Korean", "한국어"], es: ["Spanish", "Español"] };
+  var $ = function (id) { return document.getElementById(id); };
+  var video = $("video");
+  var clip = null, active = null, span = 1, audios = {}, rows = [], last = "";
+
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    for (var k in attrs || {}) {
+      if (k === "text") n.textContent = attrs[k]; else n.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach(function (c) { if (c != null) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return n;
+  }
+  function svgUse(name) {
+    var s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS(s.namespaceURI, "use");
+    u.setAttribute("href", "#i-" + name); s.appendChild(u); s.setAttribute("class", "i"); return s;
+  }
+  function url(c, f) { return (c.folder + "/" + f).split("/").map(encodeURIComponent).join("/"); }
+  function fmt(t, tenths) {
+    t = Math.max(0, t || 0);
+    var m = Math.floor(t / 60), s = t - m * 60;
+    return m + ":" + (tenths ? s.toFixed(1).padStart(4, "0") : String(Math.floor(s)).padStart(2, "0"));
+  }
+  function lname(code) { return LANGS[code] ? LANGS[code][0] : code; }
+  // Media is seekable only when the server answers Range requests. Load each file into a blob URL (always
+  // seekable) and keep the direct URL as fallback, e.g. under file:// where fetch is not allowed.
+  var blobs = [];
+  function mediaSrc(m, u) {
+    m._u = u;
+    m.src = u;
+    fetch(u).then(function (r) { return r.ok ? r.blob() : Promise.reject(); }).then(function (b) {
+      if (m._u !== u || !m.paused) return;
+      var t = m.currentTime, b2 = URL.createObjectURL(b);
+      blobs.push(b2);
+      m.src = b2;
+      if (t) m.currentTime = t;
+    }).catch(function () {});
+  }
+  function decode(b64) {
+    var s = atob(b64), a = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+    return a;
+  }
+
+  // ---------- playback ----------
+  // The selected track is the clock. For translated and cloned tracks the video runs muted and follows the
+  // audio's time; past the end of the video its last frame holds.
+  function master() { return active.kind === "orig" ? video : active.media; }
+  function dur() { var d = master().duration; return isFinite(d) && d > 0 ? d : active.duration; }
+  function playing() { var m = master(); return !m.paused && !m.ended; }
+  function vEnd() { return (isFinite(video.duration) ? video.duration : clip.duration) - 0.05; }
+
+  function follow() {
+    var m = master();
+    if (m === video) return;
+    var t = m.currentTime;
+    if (t < vEnd()) {
+      if (Math.abs(video.currentTime - t) > 0.25) video.currentTime = t;
+      if (video.paused && !m.paused) video.play().catch(function () {});
+    } else if (!video.paused) {
+      video.pause();
+      video.currentTime = vEnd();
+    }
+  }
+  function play() {
+    var m = master();
+    if (m.ended || m.currentTime >= dur() - 0.05) m.currentTime = 0;
+    video.muted = m !== video;
+    var p = m.play();
+    if (p) p.catch(function () { render(); });
+    follow();
+    render();
+  }
+  function pause() { master().pause(); video.pause(); render(); }
+  function toggle() { playing() ? pause() : play(); }
+  function seek(t) {
+    var m = master();
+    m.currentTime = Math.min(Math.max(0, t), dur());
+    if (m !== video) video.currentTime = Math.min(m.currentTime, vEnd());
+    render();
+  }
+
+  function select(row, at) {
+    if (active === row && at == null) { toggle(); return; }
+    var prev = active, wasPlaying = prev && playing(), t = prev ? master().currentTime : 0;
+    if (prev) pause();
+    var keep = at == null && prev && prev.lang && row.lang === prev.lang;  // Translated <-> Cloned: same moment
+    active = row;
+    var t0 = at != null ? at : keep ? t : 0;
+    master().currentTime = Math.min(t0, row.duration);
+    if (row.kind !== "orig") video.currentTime = Math.min(t0, vEnd());
+    showTranscript();
+    if (!keep || wasPlaying) play(); else render();
+    drawAll();
+  }
+
+  // ---------- waveforms ----------
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function draw(row) {
+    var cv = row.canvas, dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    if (!w) return;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    var g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    var color = css(row.kind === "orig" ? "--orig" : row.kind === "trans" ? "--trans" : "--clone");
+    g.fillStyle = color;
+    g.globalAlpha = row === active ? 1 : 0.42;
+    var width = w * row.duration / span, n = row.peaks.length, mid = h / 2, step = 3;
+    for (var x = 0; x < width - 1; x += step) {
+      var a = Math.floor(x / width * n), b = Math.max(a + 1, Math.floor((x + step) / width * n)), v = 0;
+      for (var i = a; i < b && i < n; i++) v = Math.max(v, row.peaks[i]);
+      var bh = Math.max(1, (v / 255) * (h - 4));
+      g.fillRect(x, mid - bh / 2, 2, bh);
+    }
+  }
+  function drawAll() { rows.forEach(draw); }
+
+  // ---------- rendering ----------
+  function render() {
+    if (!active) return;
+    var m = master(), d = dur(), t = Math.min(m.currentTime || 0, d), on = playing();
+    var first = rows[0].canvas, box = $("tracks").getBoundingClientRect(), r = first.getBoundingClientRect();
+    $("playhead").style.left = (r.left - box.left + r.width * Math.min(t / span, 1)) + "px";
+    var key = [clip.id, active.id, on, fmt(t, true), fmt(d, true)].join("|");
+    if (key === last) return;
+    last = key;
+    $("time").innerHTML = "<b></b> / " + fmt(d, true);
+    $("time").firstChild.textContent = fmt(t, true);
+    var b = $("toggle");
+    b.setAttribute("aria-label", on ? "Pause" : "Play");
+    b.querySelector("use").setAttribute("href", on ? "#i-pause" : "#i-play");
+    var h = $("hearing");
+    h.textContent = "";
+    if (active.kind === "orig") h.append("Hearing ", el("b", { text: "Original" }), " · video audio");
+    else h.append("Hearing ", el("b", { text: lname(active.lang) + " " + (active.kind === "clone" ? "cloned" : "translated") }),
+      " · video muted");
+    $("tag").textContent = active.kind === "orig" ? "Original audio" : "Muted · " + lname(active.lang) + " " +
+      (active.kind === "clone" ? "cloned" : "translated");
+    rows.forEach(function (row) {
+      var sel = row === active;
+      row.el.classList.toggle("on", sel);
+      row.btn.setAttribute("aria-pressed", String(sel));
+      row.btn.querySelector(".dot use").setAttribute("href", sel && on ? "#i-pause" : "#i-play");
+    });
+  }
+
+  function showTranscript() {
+    var lang = active.lang || clip.tracks[0].lang;
+    var tr = clip.tracks.filter(function (t) { return t.lang === lang; })[0];
+    $("tr-title").textContent = "Transcript · " + lname(lang) + " translation, as spoken by gpt-realtime-translate";
+    $("tr-text").textContent = tr.text;
+    $("tr-text").setAttribute("lang", lang);
+  }
+
+  function addRow(box, spec) {
+    var row = spec;
+    row.id = spec.kind + ":" + (spec.lang || "");
+    row.peaks = decode(spec.b64);
+    row.btn = el("button", { type: "button", "class": "pill k-" + spec.kind, "aria-pressed": "false",
+      "aria-label": spec.aria + ", " + fmt(spec.duration) }, [
+      el("span", { "class": "dot" }, [svgUse("play")]), spec.label, el("span", { "class": "d", text: fmt(spec.duration) })
+    ]);
+    row.canvas = el("canvas", { "aria-hidden": "true" });
+    row.el = el("div", { "class": "row k-" + spec.kind }, [row.btn, row.canvas]);
+    row.btn.addEventListener("click", function () { select(row); });
+    row.canvas.addEventListener("click", function (e) {
+      var r = row.canvas.getBoundingClientRect(), t = (e.clientX - r.left) / r.width * span;
+      if (t <= row.duration) select(row, t);
+    });
+    if (spec.kind !== "orig") {
+      var a = new Audio();
+      a.preload = "auto";
+      mediaSrc(a, url(clip, spec.file));
+      a.addEventListener("ended", function () { if (active === row) { video.pause(); render(); } });
+      row.media = audios[spec.file] = a;
+    }
+    box.appendChild(row.el);
+    rows.push(row);
+  }
+
+  function load(c) {
+    if (active) pause();
+    Object.keys(audios).forEach(function (k) { audios[k]._u = null; audios[k].pause(); audios[k].removeAttribute("src"); audios[k].load(); });
+    blobs.forEach(function (b) { URL.revokeObjectURL(b); });
+    audios = {}; rows = []; last = ""; active = null; blobs = [];
+    clip = c;
+    span = Math.max.apply(null, [c.duration].concat(c.tracks.map(function (t) { return t.duration; })));
+    video.poster = url(c, c.poster);
+    mediaSrc(video, url(c, c.original));
+    video.muted = false;
+
+    document.querySelectorAll(".clip").forEach(function (b) { b.setAttribute("aria-current", String(b.dataset.id === c.id)); });
+    $("title").textContent = c.person + (c.clips_of_person > 1 ? " · clip " + c.clip : "");
+    var sub = $("sub");
+    sub.textContent = "Spoken in " + c.spoken + " · " + fmt(c.duration) + " · ";
+    sub.appendChild(el("a", { href: c.source, target: "_blank", rel: "noopener", text: "Source on YouTube" }));
+    $("count").innerHTML = "<b>" + c.tracks.length + "</b> languages · <b>" + (c.tracks.length * 2 + 1) + "</b> tracks";
+
+    var box = $("tracks");
+    box.textContent = "";
+    addRow(box, { kind: "orig", lang: null, label: "Original", aria: "Original, " + c.spoken, duration: c.duration, b64: c.peaks });
+    c.tracks.forEach(function (t) {
+      var native = LANGS[t.lang] && LANGS[t.lang][1];
+      box.appendChild(el("div", { "class": "group" }, [
+        el("div", {}, [el("b", { text: lname(t.lang) }), native ? el("small", { text: native, lang: t.lang }) : null]),
+        el("div", { "class": "vm", title: "Similarity to the original speaker. 0.43 and above counts as the same speaker." },
+          ["Voice match ", t.sim_trans.toFixed(2), " → ", el("span", { "class": "c", text: t.sim_clone.toFixed(2) })])
+      ]));
+      addRow(box, { kind: "trans", lang: t.lang, label: "Translated", aria: lname(t.lang) + ", translated",
+        duration: t.duration, b64: t.peaks_trans, file: t.trans });
+      addRow(box, { kind: "clone", lang: t.lang, label: "Cloned", aria: lname(t.lang) + ", translated and cloned",
+        duration: t.duration, b64: t.peaks_clone, file: t.clone });
+    });
+    box.appendChild(el("div", { "class": "playhead", id: "playhead" }));
+    active = rows[0];
+    showTranscript();
+    drawAll();
+    render();
+  }
+
+  // ---------- page ----------
+  CLIPS.forEach(function (c, i) {
+    var b = el("button", { type: "button", "class": "clip", "data-id": c.id }, [
+      el("span", { "class": "num", text: String(i + 1).padStart(2, "0") }),
+      el("span", { "class": "who" }, [el("b", { text: c.person }),
+        el("small", { text: (c.clips_of_person > 1 ? "Clip " + c.clip + " · " : "") + c.spoken })]),
+      el("span", { "class": "dur", text: fmt(c.duration) })
+    ]);
+    b.addEventListener("click", function () { location.hash = c.id; });
+    $("clips").appendChild(el("li", {}, [b]));
+  });
+  function fromHash() {
+    var id = decodeURIComponent(location.hash.slice(1));
+    var c = CLIPS.filter(function (x) { return x.id === id; })[0] || CLIPS[0];
+    if (c !== clip) load(c);
+  }
+  window.addEventListener("hashchange", fromHash);
+  window.addEventListener("resize", function () { drawAll(); last = ""; render(); });
+
+  $("toggle").addEventListener("click", toggle);
+  $("screen").addEventListener("click", toggle);
+  video.addEventListener("ended", function () { if (active && active.kind === "orig") render(); });
+  document.addEventListener("keydown", function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey || !clip) return;
+    var tag = (e.target.tagName || "").toLowerCase();
+    if (e.key === " " && tag !== "button" && tag !== "a") { e.preventDefault(); toggle(); }
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault(); seek(master().currentTime + (e.key === "ArrowRight" ? 5 : -5));
+    }
+  });
+  $("theme").addEventListener("click", function () {
+    var next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("theme", next); } catch (e) {}
+    drawAll();
+  });
+
+  (function tick() {
+    if (active && playing()) follow();
+    render();
+    requestAnimationFrame(tick);
+  })();
+  fromHash();
+})();
+</script>
+</body>
+</html>
